@@ -1,0 +1,113 @@
+@page "/accounts/budgets"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Budgets — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Budgets</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 1000px;">
+    <MudGrid Spacing="2" Class="mb-3 align-end">
+        <MudItem xs="6" md="3">
+            <MudSelect T="int?" @bind-Value="_bookId" Label="Fiscal book"
+                       SelectedValuesChanged="@(_ => ReloadAsync())">
+                @foreach (var b in _books)
+                {
+                    <MudSelectItem T="int?" Value="@b.Id">@b.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudAutocomplete T="AccountLookupDto" @bind-Value="_account" Label="Account"
+                             SearchFunc="SearchAccountsAsync"
+                             ToStringFunc="@(a => a is null ? "" : $"{a.Code} — {a.Name}")"
+                             Clearable="true" MinCharacters="0" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudNumericField @bind-Value="_amount" Label="Budget amount" Min="0" Format="N2" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
+                       StartIcon="@Icons.Material.Filled.Save">Set Budget</MudButton>
+        </MudItem>
+    </MudGrid>
+
+    <MudDataGrid T="BudgetDto" Items="_budgets" Dense="true" Hover="true">
+        <Columns>
+            <PropertyColumn Property="x => x.AccountName" Title="Account" />
+            <PropertyColumn Property="x => x.Amount" Title="Budget" Format="N2" />
+            <PropertyColumn Property="x => x.ActualAmount" Title="Actual" Format="N2" />
+            <TemplateColumn Title="Variance">
+                <CellTemplate>
+                    @{
+                        var variance = context.Item.Amount - context.Item.ActualAmount;
+                    }
+                    <MudText Color="@(variance >= 0 ? Color.Success : Color.Error)">
+                        @variance.ToString("N2")
+                    </MudText>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    private List<FiscalBookDto> _books = [];
+    private List<AccountLookupDto> _accounts = [];
+    private List<BudgetDto> _budgets = [];
+    private int? _bookId;
+    private AccountLookupDto? _account;
+    private decimal _amount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _books = await Api.GetListAsync<FiscalBookDto>("api/accounting/books");
+        _bookId = _books.FirstOrDefault(b => !b.IsClosed)?.Id ?? _books.FirstOrDefault()?.Id;
+        _accounts = await Api.GetListAsync<AccountLookupDto>(
+            "api/accounting/accounts?postableOnly=true");
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_bookId is null)
+            return;
+        _budgets = await Api.GetListAsync<BudgetDto>(
+            $"api/accounting/budgets?fiscalBookId={_bookId}");
+        StateHasChanged();
+    }
+
+    private Task<IEnumerable<AccountLookupDto>> SearchAccountsAsync(string? value, CancellationToken ct)
+    {
+        var result = string.IsNullOrWhiteSpace(value)
+            ? _accounts
+            : _accounts.Where(a =>
+                a.Name.Contains(value, StringComparison.OrdinalIgnoreCase)
+                || a.Code.StartsWith(value, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(result.AsEnumerable());
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_bookId is null || _account is null || _amount <= 0)
+        {
+            Snackbar.Add("Book, account and amount are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/accounting/budgets",
+                new SaveBudgetRequest(_account.Id, _bookId.Value, _amount, null));
+            Snackbar.Add("Budget saved.", Severity.Success);
+            _account = null;
+            _amount = 0;
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

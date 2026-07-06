@@ -1,0 +1,92 @@
+@page "/setups/manufacturers"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Manufacturers — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Manufacturers</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 1000px;">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudTextField @bind-Value="_name" Label="Name" />
+        <MudTextField @bind-Value="_phone" Label="Phone" />
+        <MudTextField @bind-Value="_city" Label="City" />
+        <MudTextField @bind-Value="_country" Label="Country" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync"
+                   StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+    </MudStack>
+
+    <MudDataGrid T="ManufacturerDto" Items="_manufacturers" Dense="true" Hover="true" ReadOnly="false"
+                 EditMode="DataGridEditMode.Cell"
+                 CommittedItemChanges="@(async (ManufacturerDto m) => { await UpdateAsync(m); return DataGridEditFormAction.Close; })">
+        <Columns>
+            <PropertyColumn Property="x => x.Name" Title="Name" Editable="true" />
+            <PropertyColumn Property="x => x.Phone" Title="Phone" Editable="true" />
+            <PropertyColumn Property="x => x.City" Title="City" Editable="true" />
+            <PropertyColumn Property="x => x.Country" Title="Country" Editable="true" />
+            <PropertyColumn Property="x => x.Email" Title="Email" Editable="true" />
+            <TemplateColumn CellClass="d-flex justify-end" Editable="false">
+                <CellTemplate>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                   OnClick="@(() => DeleteAsync(context.Item))" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    private List<ManufacturerDto> _manufacturers = [];
+    private string _name = "", _phone = "", _city = "", _country = "";
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync() =>
+        _manufacturers = await Api.GetListAsync<ManufacturerDto>("api/setups/manufacturers");
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name))
+            return;
+        try
+        {
+            await Api.PostAsync("api/setups/manufacturers",
+                new ManufacturerDto(0, _name.Trim(), _phone, null, _city, _country, null));
+            _name = _phone = _city = _country = "";
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task UpdateAsync(ManufacturerDto m)
+    {
+        try
+        {
+            await Api.PutAsync($"api/setups/manufacturers/{m.Id}", m);
+            Snackbar.Add("Saved.", Severity.Success);
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+            await ReloadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(ManufacturerDto m)
+    {
+        try
+        {
+            await Api.DeleteAsync($"api/setups/manufacturers/{m.Id}");
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+}

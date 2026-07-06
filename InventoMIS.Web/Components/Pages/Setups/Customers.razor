@@ -1,0 +1,178 @@
+@page "/setups/customers"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Customers — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Customers</MudText>
+
+<MudPaper Class="pa-4">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudTextField @bind-Value="_search" Label="Search name or district" Immediate="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      DebounceInterval="300" OnDebounceIntervalElapsed="ReloadAsync" />
+        <MudSwitch T="bool" @bind-Value="_includeInactive" Label="Show inactive" Color="Color.Primary" />
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="@(() => OpenEditor(null))">
+            New Customer
+        </MudButton>
+    </MudStack>
+
+    <MudDataGrid T="CustomerDto" Items="_customers" Dense="true" Hover="true" Filterable="false">
+        <Columns>
+            <PropertyColumn Property="x => x.CompanyName" Title="Name" />
+            <PropertyColumn Property="x => x.District" Title="District" />
+            <PropertyColumn Property="x => x.Contact1" Title="Contact" />
+            <PropertyColumn Property="x => x.PanNo" Title="PAN" />
+            <PropertyColumn Property="x => x.CreditLimit" Title="Credit Limit" Format="N2" />
+            <TemplateColumn Title="Active">
+                <CellTemplate>
+                    <MudChip T="string" Size="Size.Small"
+                             Color="@(context.Item.IsActive ? Color.Success : Color.Default)">
+                        @(context.Item.IsActive ? "Active" : "Inactive")
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn CellClass="d-flex justify-end">
+                <CellTemplate>
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                   OnClick="@(() => OpenEditor(context.Item))" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+<MudDialog @bind-Visible="_editorOpen" Options="new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true }">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editing.Id == 0 ? "New Customer" : $"Edit — {_editing.CompanyName}")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_editing.CompanyName" Label="Company / Name" Required="true" />
+            </MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.FirstName" Label="First name" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.LastName" Label="Last name" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Contact1" Label="Contact 1" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Contact2" Label="Contact 2" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Address" Label="Address" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.District" Label="District" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Email" Label="Email" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.PanNo" Label="PAN No" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.VatNo" Label="VAT No" /></MudItem>
+            <MudItem xs="6" md="3">
+                <MudNumericField @bind-Value="_editing.CreditLimit" Label="Credit limit" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_editing.CategoryId" Label="Category" Clearable="true">
+                    @foreach (var c in _categories)
+                    {
+                        <MudSelectItem T="int?" Value="@c.Id">@c.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_editing.RankId" Label="Rank" Clearable="true">
+                    @foreach (var r in _ranks)
+                    {
+                        <MudSelectItem T="int?" Value="@r.Id">@r.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            @if (_editing.Id != 0)
+            {
+                <MudItem xs="6" md="3">
+                    <MudSwitch T="bool" @bind-Value="_editing.IsActive" Label="Active" Color="Color.Primary" />
+                </MudItem>
+            }
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editorOpen = false)">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    // Mutable editor model mirroring CustomerDto (records are awkward to two-way bind).
+    private sealed class Editor
+    {
+        public int Id { get; set; }
+        public string CompanyName { get; set; } = "";
+        public string? FirstName { get; set; }
+        public string? LastName { get; set; }
+        public string? Contact1 { get; set; }
+        public string? Contact2 { get; set; }
+        public string? Address { get; set; }
+        public string? District { get; set; }
+        public string? Email { get; set; }
+        public string? PanNo { get; set; }
+        public string? VatNo { get; set; }
+        public int? CategoryId { get; set; }
+        public int? RankId { get; set; }
+        public decimal CreditLimit { get; set; }
+        public bool IsActive { get; set; } = true;
+
+        public CustomerDto ToDto() => new(Id, CompanyName, FirstName, LastName, Contact1,
+            Contact2, Address, District, Email, PanNo, VatNo, CategoryId, RankId, CreditLimit, IsActive);
+
+        public static Editor From(CustomerDto d) => new()
+        {
+            Id = d.Id, CompanyName = d.CompanyName, FirstName = d.FirstName, LastName = d.LastName,
+            Contact1 = d.Contact1, Contact2 = d.Contact2, Address = d.Address, District = d.District,
+            Email = d.Email, PanNo = d.PanNo, VatNo = d.VatNo, CategoryId = d.CategoryId,
+            RankId = d.RankId, CreditLimit = d.CreditLimit, IsActive = d.IsActive,
+        };
+    }
+
+    private List<CustomerDto> _customers = [];
+    private List<CustomerCategoryDto> _categories = [];
+    private List<CustomerRankDto> _ranks = [];
+    private string _search = "";
+    private bool _includeInactive;
+    private bool _editorOpen;
+    private Editor _editing = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = await Api.GetListAsync<CustomerCategoryDto>("api/setups/customer-categories");
+        _ranks = await Api.GetListAsync<CustomerRankDto>("api/setups/customer-ranks");
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        var url = $"api/setups/customers/?includeInactive={_includeInactive}";
+        if (!string.IsNullOrWhiteSpace(_search))
+            url += $"&search={Uri.EscapeDataString(_search)}";
+        _customers = await Api.GetListAsync<CustomerDto>(url);
+    }
+
+    private void OpenEditor(CustomerDto? customer)
+    {
+        _editing = customer is null ? new Editor() : Editor.From(customer);
+        _editorOpen = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            if (_editing.Id == 0)
+                await Api.PostAsync("api/setups/customers/", _editing.ToDto());
+            else
+                await Api.PutAsync($"api/setups/customers/{_editing.Id}", _editing.ToDto());
+            _editorOpen = false;
+            Snackbar.Add("Customer saved.", Severity.Success);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

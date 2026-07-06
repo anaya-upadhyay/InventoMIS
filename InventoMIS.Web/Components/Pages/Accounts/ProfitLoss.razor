@@ -1,0 +1,96 @@
+@page "/accounts/profit-loss"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Profit &amp; Loss — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Profit &amp; Loss</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 1000px;">
+    <MudGrid Spacing="2" Class="mb-3">
+        <MudItem xs="6" md="3">
+            <MudSelect T="int?" @bind-Value="_bookId" Label="Fiscal book"
+                       SelectedValuesChanged="@(_ => ReloadAsync())">
+                @foreach (var b in _books)
+                {
+                    <MudSelectItem T="int?" Value="@b.Id">@b.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="2"><MudDatePicker @bind-Date="_from" Label="From" Clearable="true" /></MudItem>
+        <MudItem xs="6" md="2"><MudDatePicker @bind-Date="_to" Label="To" Clearable="true" /></MudItem>
+        <MudItem xs="6" md="2" Class="d-flex align-center">
+            <MudButton Variant="Variant.Outlined" OnClick="ReloadAsync"
+                       StartIcon="@Icons.Material.Filled.Refresh">View</MudButton>
+        </MudItem>
+    </MudGrid>
+
+    @if (_data is not null)
+    {
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.h6" Class="mb-2">Expenses (Dr)</MudText>
+                <MudSimpleTable Dense="true" Bordered="true">
+                    <tbody>
+                        @foreach (var line in _data.Expenses)
+                        {
+                            <tr><td>@line.Code</td><td>@line.Name</td>
+                                <td style="text-align:right">@line.Amount.ToString("N2")</td></tr>
+                        }
+                        <tr style="font-weight:bold"><td colspan="2">Total Expenses</td>
+                            <td style="text-align:right">@_data.TotalExpenses.ToString("N2")</td></tr>
+                    </tbody>
+                </MudSimpleTable>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.h6" Class="mb-2">Income (Cr)</MudText>
+                <MudSimpleTable Dense="true" Bordered="true">
+                    <tbody>
+                        @foreach (var line in _data.Income)
+                        {
+                            <tr><td>@line.Code</td><td>@line.Name</td>
+                                <td style="text-align:right">@line.Amount.ToString("N2")</td></tr>
+                        }
+                        <tr style="font-weight:bold"><td colspan="2">Total Income</td>
+                            <td style="text-align:right">@_data.TotalIncome.ToString("N2")</td></tr>
+                    </tbody>
+                </MudSimpleTable>
+            </MudItem>
+        </MudGrid>
+        <MudAlert Class="mt-3" Dense="true"
+                  Severity="@(_data.NetProfit >= 0 ? Severity.Success : Severity.Error)">
+            @(_data.NetProfit >= 0
+                ? $"Net Profit: {_data.NetProfit:N2}"
+                : $"Net Loss: {Math.Abs(_data.NetProfit):N2}")
+        </MudAlert>
+    }
+</MudPaper>
+
+@code {
+    private List<FiscalBookDto> _books = [];
+    private int? _bookId;
+    private DateTime? _from;
+    private DateTime? _to;
+    private ProfitAndLossDto? _data;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _books = await Api.GetListAsync<FiscalBookDto>("api/accounting/books");
+        _bookId = _books.FirstOrDefault(b => !b.IsClosed)?.Id ?? _books.FirstOrDefault()?.Id;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_bookId is null)
+            return;
+        var url = $"api/accounting/profit-loss?fiscalBookId={_bookId}";
+        if (_from is not null)
+            url += $"&from={_from:yyyy-MM-dd}";
+        if (_to is not null)
+            url += $"&to={_to:yyyy-MM-dd}";
+        _data = await Api.GetAsync<ProfitAndLossDto>(url);
+        StateHasChanged();
+    }
+}

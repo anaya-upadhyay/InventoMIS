@@ -1,0 +1,244 @@
+@page "/setups/items"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Items — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Items</MudText>
+
+<MudPaper Class="pa-4">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudTextField @bind-Value="_search" Label="Search code or name" Immediate="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      DebounceInterval="300" OnDebounceIntervalElapsed="ReloadAsync" />
+        <MudSwitch T="bool" @bind-Value="_includeDiscontinued" Label="Show discontinued" Color="Color.Primary" />
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => OpenEditor(null))">
+            New Item
+        </MudButton>
+    </MudStack>
+
+    <MudDataGrid T="ItemDto" Items="_items" Dense="true" Hover="true">
+        <Columns>
+            <PropertyColumn Property="x => x.Code" Title="Code" />
+            <PropertyColumn Property="x => x.Name" Title="Name" />
+            <TemplateColumn Title="Variants">
+                <CellTemplate>
+                    @string.Join(", ", context.Item.Variants.Where(v => v.IsActive).Select(v => v.ColorName))
+                </CellTemplate>
+            </TemplateColumn>
+            <PropertyColumn Property="x => x.DefaultCostPrice" Title="Cost" Format="N2" />
+            <PropertyColumn Property="x => x.DefaultSellingPrice" Title="Price" Format="N2" />
+            <TemplateColumn Title="Status">
+                <CellTemplate>
+                    @if (context.Item.IsDiscontinued)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Default">Discontinued</MudChip>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn CellClass="d-flex justify-end">
+                <CellTemplate>
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                   OnClick="@(() => OpenEditor(context.Item))" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+<MudDialog @bind-Visible="_editorOpen" Options="new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true }">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editing.Id == 0 ? "New Item" : $"Edit — {_editing.Code}")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Code" Label="Item code" Required="true" /></MudItem>
+            <MudItem xs="6" md="5"><MudTextField @bind-Value="_editing.Name" Label="Name" Required="true" /></MudItem>
+            <MudItem xs="6" md="4"><MudTextField @bind-Value="_editing.GenericName" Label="Generic name" /></MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_editing.CategoryId" Label="Category" Clearable="true"
+                           SelectedValuesChanged="@(_ => _editing.SubCategoryId = null)">
+                    @foreach (var c in _categories)
+                    {
+                        <MudSelectItem T="int?" Value="@c.Id">@c.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_editing.SubCategoryId" Label="Sub-category" Clearable="true">
+                    @foreach (var s in _subCategories.Where(s => s.CategoryId == _editing.CategoryId))
+                    {
+                        <MudSelectItem T="int?" Value="@s.Id">@s.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_editing.ManufacturerId" Label="Manufacturer" Clearable="true">
+                    @foreach (var m in _manufacturers)
+                    {
+                        <MudSelectItem T="int?" Value="@m.Id">@m.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_editing.UnitOfMeasureId" Label="Unit" Clearable="true">
+                    @foreach (var u in _units)
+                    {
+                        <MudSelectItem T="int?" Value="@u.Id">@u.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudNumericField @bind-Value="_editing.DefaultCostPrice" Label="Cost price" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudNumericField @bind-Value="_editing.DefaultSellingPrice" Label="Selling price" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudTextField @bind-Value="_editing.SizeRange" Label="Size range (e.g. 39-44)" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudNumericField @bind-Value="_editing.UnitsPerCarton" Label="Units per carton" Min="1" />
+            </MudItem>
+            <MudItem xs="12">
+                <MudTextField @bind-Value="_editing.Description" Label="Description" Lines="2" />
+            </MudItem>
+            @if (_editing.Id != 0)
+            {
+                <MudItem xs="6" md="3">
+                    <MudSwitch T="bool" @bind-Value="_editing.IsDiscontinued" Label="Discontinued" Color="Color.Warning" />
+                </MudItem>
+            }
+
+            <MudItem xs="12">
+                <MudText Typo="Typo.subtitle1" Class="mt-2 mb-1">Color / size variants</MudText>
+                @foreach (var variant in _editing.Variants)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-1">
+                        <MudTextField @bind-Value="variant.ColorName" Label="Color" />
+                        <MudTextField @bind-Value="variant.SizeRange" Label="Size range" />
+                        @if (variant.Id != 0)
+                        {
+                            <MudSwitch T="bool" @bind-Value="variant.IsActive" Label="Active" Color="Color.Primary" />
+                        }
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                       OnClick="@(() => _editing.Variants.Remove(variant))" />
+                    </MudStack>
+                }
+                <MudButton StartIcon="@Icons.Material.Filled.Add" Size="Size.Small"
+                           OnClick="@(() => _editing.Variants.Add(new VariantEditor()))">
+                    Add variant
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editorOpen = false)">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private sealed class VariantEditor
+    {
+        public int Id { get; set; }
+        public string ColorName { get; set; } = "";
+        public string? SizeRange { get; set; }
+        public bool IsActive { get; set; } = true;
+    }
+
+    private sealed class Editor
+    {
+        public int Id { get; set; }
+        public string Code { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string? GenericName { get; set; }
+        public string? Description { get; set; }
+        public int? CategoryId { get; set; }
+        public int? SubCategoryId { get; set; }
+        public int? ManufacturerId { get; set; }
+        public int? UnitOfMeasureId { get; set; }
+        public string? SizeRange { get; set; }
+        public int? UnitsPerCarton { get; set; }
+        public decimal DefaultCostPrice { get; set; }
+        public decimal DefaultSellingPrice { get; set; }
+        public bool IsDiscontinued { get; set; }
+        public List<VariantEditor> Variants { get; set; } = [];
+
+        public ItemDto ToDto() => new(Id, Code, Name, GenericName, Description, CategoryId,
+            SubCategoryId, ManufacturerId, UnitOfMeasureId, SizeRange, UnitsPerCarton,
+            DefaultCostPrice, DefaultSellingPrice, IsDiscontinued,
+            Variants.Where(v => !string.IsNullOrWhiteSpace(v.ColorName))
+                .Select(v => new ItemVariantDto(v.Id, v.ColorName, v.SizeRange, v.IsActive))
+                .ToList());
+
+        public static Editor From(ItemDto d) => new()
+        {
+            Id = d.Id, Code = d.Code, Name = d.Name, GenericName = d.GenericName,
+            Description = d.Description, CategoryId = d.CategoryId, SubCategoryId = d.SubCategoryId,
+            ManufacturerId = d.ManufacturerId, UnitOfMeasureId = d.UnitOfMeasureId,
+            SizeRange = d.SizeRange, UnitsPerCarton = d.UnitsPerCarton,
+            DefaultCostPrice = d.DefaultCostPrice, DefaultSellingPrice = d.DefaultSellingPrice,
+            IsDiscontinued = d.IsDiscontinued,
+            Variants = d.Variants.Select(v => new VariantEditor
+            {
+                Id = v.Id, ColorName = v.ColorName, SizeRange = v.SizeRange, IsActive = v.IsActive,
+            }).ToList(),
+        };
+    }
+
+    private List<ItemDto> _items = [];
+    private List<LookupDto> _categories = [];
+    private List<SubCategoryDto> _subCategories = [];
+    private List<ManufacturerDto> _manufacturers = [];
+    private List<LookupDto> _units = [];
+    private string _search = "";
+    private bool _includeDiscontinued;
+    private bool _editorOpen;
+    private Editor _editing = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = await Api.GetListAsync<LookupDto>("api/setups/categories");
+        _subCategories = await Api.GetListAsync<SubCategoryDto>("api/setups/subcategories");
+        _manufacturers = await Api.GetListAsync<ManufacturerDto>("api/setups/manufacturers");
+        _units = await Api.GetListAsync<LookupDto>("api/setups/units");
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        var url = $"api/setups/items/?includeDiscontinued={_includeDiscontinued}";
+        if (!string.IsNullOrWhiteSpace(_search))
+            url += $"&search={Uri.EscapeDataString(_search)}";
+        _items = await Api.GetListAsync<ItemDto>(url);
+    }
+
+    private void OpenEditor(ItemDto? item)
+    {
+        _editing = item is null ? new Editor() : Editor.From(item);
+        _editorOpen = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            if (_editing.Id == 0)
+                await Api.PostAsync("api/setups/items/", _editing.ToDto());
+            else
+                await Api.PutAsync($"api/setups/items/{_editing.Id}", _editing.ToDto());
+            _editorOpen = false;
+            Snackbar.Add("Item saved.", Severity.Success);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

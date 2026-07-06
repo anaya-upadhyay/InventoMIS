@@ -1,0 +1,102 @@
+@page "/accounts/books"
+@attribute [Authorize(Roles = "Admin")]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Fiscal Books — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Fiscal Books</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 900px;">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudNumericField @bind-Value="_newStartYear" Label="New book: BS start year (e.g. 2083)"
+                         Min="2000" Max="2100" Style="max-width: 260px;" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync"
+                   StartIcon="@Icons.Material.Filled.Add">Create Book</MudButton>
+    </MudStack>
+
+    <MudDataGrid T="FiscalBookDto" Items="_books" Dense="true" Hover="true">
+        <Columns>
+            <PropertyColumn Property="x => x.Name" Title="Book" />
+            <PropertyColumn Property="x => x.FiscalYearLabel" Title="Fiscal year (BS)" />
+            <PropertyColumn Property="x => x.StartDate" Title="Start (AD)" Format="yyyy-MM-dd" />
+            <PropertyColumn Property="x => x.EndDate" Title="End (AD)" Format="yyyy-MM-dd" />
+            <TemplateColumn Title="Status">
+                <CellTemplate>
+                    <MudChip T="string" Size="Size.Small"
+                             Color="@(context.Item.IsClosed ? Color.Default : Color.Success)">
+                        @(context.Item.IsClosed ? "Closed" : "Open")
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn CellClass="d-flex justify-end">
+                <CellTemplate>
+                    @if (!context.Item.IsClosed)
+                    {
+                        <MudButton Size="Size.Small" Color="Color.Warning"
+                                   StartIcon="@Icons.Material.Filled.Lock"
+                                   OnClick="@(() => CloseAsync(context.Item))">
+                            Close &amp; carry forward
+                        </MudButton>
+                    }
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    private List<FiscalBookDto> _books = [];
+    private int _newStartYear = 2083;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync() =>
+        _books = await Api.GetListAsync<FiscalBookDto>("api/accounting/books");
+
+    private async Task CreateAsync()
+    {
+        try
+        {
+            await Api.PostAsync("api/accounting/books", new CreateFiscalBookRequest(_newStartYear));
+            Snackbar.Add("Fiscal book created.", Severity.Success);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task CloseAsync(FiscalBookDto book)
+    {
+        var target = _books.FirstOrDefault(b => !b.IsClosed && b.Id != book.Id
+            && b.StartDate > book.EndDate.AddDays(-1));
+        if (target is null)
+        {
+            Snackbar.Add("Create the next fiscal book first — closing carries balances into it.",
+                Severity.Warning);
+            return;
+        }
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Close fiscal book",
+            $"Close {book.Name}? Income/expenses will be posted to Retained Earnings and " +
+            $"balances carried into {target.Name}. This cannot be undone.",
+            yesText: "Close book", cancelText: "Cancel");
+        if (confirmed != true)
+            return;
+        try
+        {
+            await Api.PostAsync<object?>(
+                $"api/accounting/books/{book.Id}/close?targetBookId={target.Id}", null);
+            Snackbar.Add($"{book.Name} closed; balances carried into {target.Name}.", Severity.Success);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

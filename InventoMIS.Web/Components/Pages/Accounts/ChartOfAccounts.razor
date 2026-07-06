@@ -1,0 +1,102 @@
+@page "/accounts/chart"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Chart of Accounts — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Chart of Accounts</MudText>
+
+<MudGrid>
+    <MudItem xs="12" md="8">
+        <MudPaper Class="pa-4">
+            <MudTreeView T="AccountNodeDto" Dense="true" Hover="true">
+                @foreach (var root in _roots)
+                {
+                    @Node(root)
+                }
+            </MudTreeView>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="4">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-3">New Account</MudText>
+            <MudAutocomplete T="AccountNodeDto" @bind-Value="_parent" Label="Parent account"
+                             SearchFunc="SearchParentsAsync"
+                             ToStringFunc="@(a => a is null ? "" : $"{a.Code} — {a.Name}")"
+                             Clearable="true" MinCharacters="0" Class="mb-2" />
+            <MudTextField @bind-Value="_newName" Label="Account name" Class="mb-2" />
+            <MudSwitch T="bool" @bind-Value="_newPostable" Label="Postable (leaf account)"
+                       Color="Color.Primary" Class="mb-2" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync"
+                       StartIcon="@Icons.Material.Filled.Add" FullWidth="true">
+                Create
+            </MudButton>
+            <MudText Typo="Typo.caption" Class="mt-2 d-block">
+                ★ marks protected system accounts. New accounts inherit their type
+                (Assets/Liabilities/Income/Expenses/Equity) from the parent.
+            </MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<AccountNodeDto> _roots = [];
+    private List<AccountNodeDto> _flat = [];
+    private AccountNodeDto? _parent;
+    private string _newName = "";
+    private bool _newPostable = true;
+
+    // Recursive tree node template.
+    private RenderFragment Node(AccountNodeDto node) =>
+        @<MudTreeViewItem T="AccountNodeDto" Value="@node" Expanded="true"
+                          Text="@($"{node.Code}  {node.Name}{(node.IsPostable ? "" : "  (group)")}{(node.IsSystem ? "  ★" : "")}")">
+            @foreach (var child in node.Children.OrderBy(c => c.Code))
+            {
+                @Node(child)
+            }
+        </MudTreeViewItem>;
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _roots = await Api.GetListAsync<AccountNodeDto>("api/accounting/accounts");
+        _flat = Flatten(_roots).ToList();
+    }
+
+    private static IEnumerable<AccountNodeDto> Flatten(IEnumerable<AccountNodeDto> nodes) =>
+        nodes.SelectMany(n => new[] { n }.Concat(Flatten(n.Children)));
+
+    private Task<IEnumerable<AccountNodeDto>> SearchParentsAsync(string? value, CancellationToken ct)
+    {
+        var result = string.IsNullOrWhiteSpace(value)
+            ? _flat
+            : _flat.Where(a =>
+                a.Name.Contains(value, StringComparison.OrdinalIgnoreCase)
+                || a.Code.StartsWith(value, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(result.AsEnumerable());
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_parent is null || string.IsNullOrWhiteSpace(_newName))
+        {
+            Snackbar.Add("Parent and name are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/accounting/accounts",
+                new CreateAccountRequest(_newName.Trim(), _parent.Id, _newPostable));
+            Snackbar.Add("Account created.", Severity.Success);
+            _newName = "";
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

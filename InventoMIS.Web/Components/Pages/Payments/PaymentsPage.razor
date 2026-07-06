@@ -1,0 +1,286 @@
+@page "/payments/in"
+@page "/payments/out"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@using InventoMIS.Core.Contracts
+
+<PageTitle>@Title — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">@Title</MudText>
+
+<MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4">
+    <MudTabPanel Text="@($"New {(IsIn ? "Receipt" : "Payment")}")" Icon="@Icons.Material.Filled.Payments">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="4">
+                @if (IsIn)
+                {
+                    <MudAutocomplete T="CustomerDto" @bind-Value="_customer"
+                                     @bind-Value:after="OnPartyChangedAsync" Label="Customer"
+                                     SearchFunc="SearchCustomersAsync"
+                                     ToStringFunc="@(c => c?.CompanyName ?? "")"
+                                     Clearable="true" MinCharacters="0" />
+                }
+                else
+                {
+                    <MudAutocomplete T="SupplierDto" @bind-Value="_supplier"
+                                     @bind-Value:after="OnPartyChangedAsync" Label="Supplier"
+                                     SearchFunc="SearchSuppliersAsync"
+                                     ToStringFunc="@(s => s?.CompanyName ?? "")"
+                                     Clearable="true" MinCharacters="0" />
+                }
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudDatePicker @bind-Date="_paymentDate" Label="Date" />
+                <BsDate Date="_paymentDate" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField @bind-Value="_amount" Label="Amount" Min="0.01m" Format="N2" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudSelect T="string" @bind-Value="_method" Label="Method">
+                    <MudSelectItem T="string" Value="@("Cash")">Cash</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Bank")">Bank</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Cheque")">Cheque</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            @if (_method != "Cash")
+            {
+                <MudItem xs="6" md="2">
+                    <MudSelect T="int?" @bind-Value="_bankId" Label="Bank">
+                        @foreach (var b in _banks)
+                        {
+                            <MudSelectItem T="int?" Value="@b.Id">@b.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            }
+            @if (_method == "Cheque")
+            {
+                <MudItem xs="6" md="2">
+                    <MudTextField @bind-Value="_chequeNo" Label="Cheque No" />
+                </MudItem>
+            }
+            <MudItem xs="12" md="4">
+                <MudTextField @bind-Value="_notes" Label="Notes" />
+            </MudItem>
+        </MudGrid>
+
+        @if (IsIn && _customer is not null)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2">
+                Outstanding balance: @_outstanding.ToString("N2")
+            </MudAlert>
+        }
+
+        @if (_openInvoices.Count > 0)
+        {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mt-4 mb-1">
+                <MudText Typo="Typo.subtitle2">
+                    Open invoices — allocate this @(IsIn ? "receipt" : "payment") against them:
+                </MudText>
+                <MudSpacer />
+                <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                           StartIcon="@Icons.Material.Filled.AutoFixHigh" OnClick="AutoAllocate">
+                    Auto-allocate (oldest first)
+                </MudButton>
+                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="ClearAllocations">
+                    Clear
+                </MudButton>
+            </MudStack>
+            <MudSimpleTable Dense="true" Bordered="true">
+                <thead>
+                    <tr>
+                        <th>Invoice</th><th>Date</th>
+                        <th style="text-align:right">Total</th>
+                        <th style="text-align:right">Paid</th>
+                        <th style="text-align:right">Outstanding</th>
+                        <th style="width: 140px;">Allocate</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _openInvoices)
+                    {
+                        <tr>
+                            <td>@row.Invoice.DocumentNumber</td>
+                            <td>@row.Invoice.Date.ToString("yyyy-MM-dd")</td>
+                            <td style="text-align:right">@row.Invoice.GrandTotal.ToString("N2")</td>
+                            <td style="text-align:right">@row.Invoice.Paid.ToString("N2")</td>
+                            <td style="text-align:right">@row.Invoice.Outstanding.ToString("N2")</td>
+                            <td>
+                                <MudNumericField T="decimal" @bind-Value="row.Allocate"
+                                                 Min="0" Max="@row.Invoice.Outstanding"
+                                                 Margin="Margin.Dense" Variant="Variant.Outlined"
+                                                 HideSpinButtons="true" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            <MudStack Row="true" Class="mt-2" Spacing="4">
+                <MudText Typo="Typo.body2">Allocated: <b>@AllocatedTotal.ToString("N2")</b></MudText>
+                <MudText Typo="Typo.body2"
+                         Color="@(OnAccount < 0 ? Color.Error : Color.Default)">
+                    On account (unallocated): <b>@OnAccount.ToString("N2")</b>
+                </MudText>
+            </MudStack>
+            @if (OnAccount < 0)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-1">
+                    Allocations exceed the payment amount.
+                </MudAlert>
+            }
+        }
+
+        <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
+                       Disabled="@(OnAccount < 0)"
+                       StartIcon="@Icons.Material.Filled.Payments">
+                Post @(IsIn ? "Receipt" : "Payment")
+            </MudButton>
+        </MudStack>
+    </MudTabPanel>
+
+    <MudTabPanel Text="History" Icon="@Icons.Material.Filled.History">
+        <MudDataGrid T="PaymentDto" Items="_history" Dense="true" Hover="true">
+            <Columns>
+                <PropertyColumn Property="x => x.DocumentNumber" Title="Document" />
+                <PropertyColumn Property="x => x.PaymentDate" Title="Date" Format="yyyy-MM-dd" />
+                <PropertyColumn Property="x => x.PartyName" Title="Party" />
+                <PropertyColumn Property="x => x.Method" Title="Method" />
+                <PropertyColumn Property="x => x.Amount" Title="Amount" Format="N2" />
+                <PropertyColumn Property="x => x.AllocatedAmount" Title="Allocated" Format="N2" />
+                <PropertyColumn Property="x => x.VoucherNumber" Title="Voucher" />
+            </Columns>
+        </MudDataGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private sealed class AllocationRow(OpenInvoiceDto invoice)
+    {
+        public OpenInvoiceDto Invoice { get; } = invoice;
+        public decimal Allocate { get; set; }
+    }
+
+    private bool IsIn => Navigation.Uri.EndsWith("/payments/in", StringComparison.OrdinalIgnoreCase);
+    private string Title => IsIn ? "Receipts (money in)" : "Payments (money out)";
+
+    private CustomerDto? _customer;
+    private SupplierDto? _supplier;
+    private DateTime? _paymentDate = DateTime.Today;
+    private decimal _amount;
+    private string _method = "Cash";
+    private int? _bankId;
+    private string? _chequeNo;
+    private string? _notes;
+    private decimal _outstanding;
+    private List<BankDto> _banks = [];
+    private List<PaymentDto> _history = [];
+    private List<AllocationRow> _openInvoices = [];
+
+    private decimal AllocatedTotal => _openInvoices.Sum(r => r.Allocate);
+    private decimal OnAccount => Math.Round(_amount - AllocatedTotal, 2);
+    private int? PartyId => IsIn ? _customer?.Id : _supplier?.Id;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _banks = await Api.GetListAsync<BankDto>("api/setups/banks");
+        await ReloadHistoryAsync();
+    }
+
+    private async Task ReloadHistoryAsync() =>
+        _history = await Api.GetListAsync<PaymentDto>(
+            $"api/payments/?direction={(IsIn ? "In" : "Out")}");
+
+    private async Task<IEnumerable<CustomerDto>> SearchCustomersAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/customers/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<CustomerDto>(url, ct);
+    }
+
+    private async Task<IEnumerable<SupplierDto>> SearchSuppliersAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/suppliers/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<SupplierDto>(url, ct);
+    }
+
+    private async Task OnPartyChangedAsync()
+    {
+        _openInvoices = [];
+        if (PartyId is null)
+        {
+            StateHasChanged();
+            return;
+        }
+        if (IsIn && _customer is not null)
+            _outstanding = await Api.GetAsync<decimal>(
+                $"api/payments/customer-outstanding/{_customer.Id}");
+        var invoices = await Api.GetListAsync<OpenInvoiceDto>(
+            $"api/payments/open-invoices?partyKind={(IsIn ? "Customer" : "Supplier")}&partyId={PartyId}");
+        _openInvoices = invoices.Select(i => new AllocationRow(i)).ToList();
+        StateHasChanged();
+    }
+
+    /// <summary>Distributes the payment amount across invoices, oldest first.</summary>
+    private void AutoAllocate()
+    {
+        var remaining = _amount;
+        foreach (var row in _openInvoices)
+        {
+            row.Allocate = Math.Min(row.Invoice.Outstanding, Math.Max(0, remaining));
+            remaining -= row.Allocate;
+        }
+    }
+
+    private void ClearAllocations()
+    {
+        foreach (var row in _openInvoices)
+            row.Allocate = 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (PartyId is null || _paymentDate is null || _amount <= 0)
+        {
+            Snackbar.Add("Party, date and a positive amount are required.", Severity.Warning);
+            return;
+        }
+        if (OnAccount < 0)
+        {
+            Snackbar.Add("Allocations exceed the payment amount.", Severity.Error);
+            return;
+        }
+        try
+        {
+            var allocations = _openInvoices
+                .Where(r => r.Allocate > 0)
+                .Select(r => new PaymentAllocationRequest(
+                    IsIn ? r.Invoice.InvoiceId : null,
+                    IsIn ? null : r.Invoice.InvoiceId,
+                    r.Allocate))
+                .ToList();
+            await Api.PostAsync("api/payments/", new CreatePaymentRequest(
+                _paymentDate.Value, IsIn ? "In" : "Out", IsIn ? "Customer" : "Supplier",
+                PartyId.Value, _method, _amount, _bankId, _chequeNo, _notes, allocations));
+            Snackbar.Add(
+                allocations.Count > 0
+                    ? $"Posted — {allocations.Count} invoice(s) allocated, {OnAccount:N2} on account."
+                    : "Posted on account.",
+                Severity.Success);
+            _amount = 0;
+            _notes = null;
+            await OnPartyChangedAsync();
+            await ReloadHistoryAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

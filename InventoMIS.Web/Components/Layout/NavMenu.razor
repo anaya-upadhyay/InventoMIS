@@ -1,0 +1,71 @@
+@* Navigation mirrors the legacy module map (project brief): Dashboard, Sales, Purchases,
+   Inventory, Accounts, Reports, Setups, Administration. Pages arrive per Phase 2 module;
+   the groups fix the information architecture from day one. *@
+
+<MudNavMenu>
+    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">
+        Dashboard
+    </MudNavLink>
+
+    <MudNavGroup Title="Sales" Icon="@Icons.Material.Filled.PointOfSale" Expanded="false">
+        <MudNavLink Href="sales/invoices">Sales / Billing</MudNavLink>
+        <MudNavLink Href="sales/returns">Sales Returns</MudNavLink>
+        <MudNavLink Href="payments/in">Receipts</MudNavLink>
+    </MudNavGroup>
+
+    <MudNavGroup Title="Purchases" Icon="@Icons.Material.Filled.ShoppingCart" Expanded="false">
+        <MudNavLink Href="purchases/invoices">Purchases</MudNavLink>
+        <MudNavLink Href="purchases/orders">Purchase Orders</MudNavLink>
+        <MudNavLink Href="payments/out">Payments</MudNavLink>
+    </MudNavGroup>
+
+    <MudNavGroup Title="Inventory" Icon="@Icons.Material.Filled.Inventory" Expanded="false">
+        <MudNavLink Href="inventory/stock">Stock List</MudNavLink>
+        <MudNavLink Href="inventory/transfers">Godown Transfers</MudNavLink>
+        <MudNavLink Href="inventory/issues">Issues</MudNavLink>
+        <MudNavLink Href="inventory/opening-stock">Opening Stock</MudNavLink>
+    </MudNavGroup>
+
+    <MudNavGroup Title="Accounts" Icon="@Icons.Material.Filled.AccountBalance" Expanded="false">
+        <MudNavLink Href="accounts/chart">Chart of Accounts</MudNavLink>
+        <MudNavLink Href="accounts/journal">Journal Entry</MudNavLink>
+        <MudNavLink Href="accounts/ledger">Ledger</MudNavLink>
+        <MudNavLink Href="accounts/opening-balances">Opening Balances</MudNavLink>
+        <MudNavLink Href="accounts/trial-balance">Trial Balance</MudNavLink>
+        <MudNavLink Href="accounts/profit-loss">Profit &amp; Loss</MudNavLink>
+        <MudNavLink Href="accounts/balance-sheet">Balance Sheet</MudNavLink>
+        <MudNavLink Href="accounts/budgets">Budgets</MudNavLink>
+        <MudNavLink Href="accounts/books">Fiscal Books</MudNavLink>
+    </MudNavGroup>
+
+    <MudNavGroup Title="Reports" Icon="@Icons.Material.Filled.Assessment" Expanded="false">
+        <MudNavLink Href="reports/stock">Stock Report</MudNavLink>
+        <MudNavLink Href="reports/sales">Sales Report</MudNavLink>
+        <MudNavLink Href="reports/purchases">Purchases Report</MudNavLink>
+        <MudNavLink Href="reports/purchase-orders">Purchase Orders</MudNavLink>
+        <MudNavLink Href="reports/product-sales">Product-wise Sales</MudNavLink>
+        <MudNavLink Href="reports/aging">Aging Report</MudNavLink>
+        <MudNavLink Href="reports/transfers">Godown Transfers</MudNavLink>
+        <MudNavLink Href="reports/location-parties">Location-wise Parties</MudNavLink>
+    </MudNavGroup>
+
+    <MudNavGroup Title="Setups" Icon="@Icons.Material.Filled.Tune" Expanded="false">
+        <MudNavLink Href="setups/items">Items</MudNavLink>
+        <MudNavLink Href="setups/categories">Categories</MudNavLink>
+        <MudNavLink Href="setups/units">Units</MudNavLink>
+        <MudNavLink Href="setups/colors">Colors</MudNavLink>
+        <MudNavLink Href="setups/customers">Customers</MudNavLink>
+        <MudNavLink Href="setups/suppliers">Suppliers</MudNavLink>
+        <MudNavLink Href="setups/manufacturers">Manufacturers</MudNavLink>
+        <MudNavLink Href="setups/employees">Employees</MudNavLink>
+        <MudNavLink Href="setups/banks">Banks</MudNavLink>
+        <MudNavLink Href="setups/godowns">Godowns</MudNavLink>
+    </MudNavGroup>
+
+    <AuthorizeView Roles="Admin">
+        <MudNavGroup Title="Administration" Icon="@Icons.Material.Filled.AdminPanelSettings" Expanded="false">
+            <MudNavLink Href="admin/users">Users</MudNavLink>
+            <MudNavLink Href="admin/company">Company Settings</MudNavLink>
+        </MudNavGroup>
+    </AuthorizeView>
+</MudNavMenu>

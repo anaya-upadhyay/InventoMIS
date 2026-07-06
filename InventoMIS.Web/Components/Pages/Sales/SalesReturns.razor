@@ -1,0 +1,148 @@
+﻿@page "/sales/returns"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Sales Returns — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Sales Returns</MudText>
+
+<MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4">
+    <MudTabPanel Text="New Return" Icon="@Icons.Material.Filled.AssignmentReturn">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="5">
+                <MudAutocomplete T="SalesSummaryDto" @bind-Value="_invoice"
+                                 @bind-Value:after="LoadInvoiceLinesAsync" Label="Sales invoice"
+                                 SearchFunc="SearchInvoicesAsync"
+                                 ToStringFunc="@(i => i is null ? "" : $"{i.DocumentNumber} — {i.CustomerName} ({i.GrandTotal:N2})")"
+                                 Clearable="true" MinCharacters="0" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudDatePicker @bind-Date="_returnDate" Label="Return date" />
+                <BsDate Date="_returnDate" />
+            </MudItem>
+        </MudGrid>
+
+        @if (_returnLines.Count > 0)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">
+                Invoice lines — enter return and damaged quantities:
+            </MudText>
+            <MudDataGrid T="ReturnRow" Items="_returnLines" Dense="true" ReadOnly="false"
+                         EditMode="DataGridEditMode.Cell">
+                <Columns>
+                    <PropertyColumn Property="x => x.ItemLabel" Title="Item" Editable="false" />
+                    <PropertyColumn Property="x => x.VariantName" Title="Variant" Editable="false" />
+                    <PropertyColumn Property="x => x.SoldQty" Title="Sold" Editable="false" />
+                    <PropertyColumn Property="x => x.UnitPrice" Title="Price" Format="N2" Editable="false" />
+                    <PropertyColumn Property="x => x.ReturnQty" Title="Return qty" Editable="true" />
+                    <PropertyColumn Property="x => x.DamageQty" Title="Damaged qty" Editable="true" />
+                </Columns>
+            </MudDataGrid>
+
+            <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3" AlignItems="AlignItems.Center">
+                <MudText Typo="Typo.subtitle1" Class="mr-4">
+                    Credit: @CreditTotal.ToString("N2")
+                </MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
+                           StartIcon="@Icons.Material.Filled.AssignmentReturn">Post Return</MudButton>
+            </MudStack>
+        }
+    </MudTabPanel>
+
+    <MudTabPanel Text="Returns List" Icon="@Icons.Material.Filled.History">
+        <MudDataGrid T="SalesReturnDto" Items="_returns" Dense="true" Hover="true">
+            <Columns>
+                <PropertyColumn Property="x => x.DocumentNumber" Title="Document" />
+                <PropertyColumn Property="x => x.ReturnDate" Title="Date" Format="yyyy-MM-dd" />
+                <PropertyColumn Property="x => x.SalesDocumentNumber" Title="Against sale" />
+                <PropertyColumn Property="x => x.TotalCreditAmount" Title="Credited" Format="N2" />
+                <PropertyColumn Property="x => x.VoucherNumber" Title="Voucher" />
+            </Columns>
+        </MudDataGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private sealed class ReturnRow
+    {
+        public int ItemId { get; init; }
+        public int? ItemVariantId { get; init; }
+        public string ItemLabel { get; init; } = "";
+        public string? VariantName { get; init; }
+        public decimal SoldQty { get; init; }
+        public decimal UnitPrice { get; init; }
+        public decimal ReturnQty { get; set; }
+        public decimal DamageQty { get; set; }
+    }
+
+    private SalesSummaryDto? _invoice;
+    private DateTime? _returnDate = DateTime.Today;
+    private List<ReturnRow> _returnLines = [];
+    private List<SalesReturnDto> _returns = [];
+
+    private decimal CreditTotal => Math.Round(
+        _returnLines.Sum(l => (l.ReturnQty + l.DamageQty) * l.UnitPrice), 2);
+
+    protected override async Task OnInitializedAsync() =>
+        _returns = await Api.GetListAsync<SalesReturnDto>("api/sales-returns/");
+
+    private async Task<IEnumerable<SalesSummaryDto>> SearchInvoicesAsync(string? value, CancellationToken ct)
+    {
+        var invoices = await Api.GetListAsync<SalesSummaryDto>("api/sales/", ct);
+        return string.IsNullOrWhiteSpace(value)
+            ? invoices
+            : invoices.Where(i =>
+                i.DocumentNumber.Contains(value, StringComparison.OrdinalIgnoreCase)
+                || i.CustomerName.Contains(value, StringComparison.OrdinalIgnoreCase)
+                || (i.ReceiptNo?.Contains(value, StringComparison.OrdinalIgnoreCase) ?? false));
+    }
+
+    private async Task LoadInvoiceLinesAsync()
+    {
+        _returnLines = [];
+        if (_invoice is null)
+            return;
+        var detail = await Api.GetAsync<SalesDetailDto>($"api/sales/{_invoice.Id}");
+        if (detail is null)
+            return;
+        _returnLines = detail.Lines.Select(l => new ReturnRow
+        {
+            ItemId = l.ItemId,
+            ItemVariantId = l.ItemVariantId,
+            ItemLabel = $"{l.ItemCode} — {l.ItemName}",
+            VariantName = l.VariantName,
+            SoldQty = l.Quantity,
+            UnitPrice = l.UnitPrice,
+        }).ToList();
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync()
+    {
+        var lines = _returnLines
+            .Where(l => l.ReturnQty > 0 || l.DamageQty > 0)
+            .Select(l => new SalesReturnLineRequest(
+                l.ItemId, l.ItemVariantId, l.ReturnQty, l.DamageQty, l.UnitPrice))
+            .ToList();
+        if (_invoice is null || _returnDate is null || lines.Count == 0)
+        {
+            Snackbar.Add("Pick an invoice and enter at least one quantity.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/sales-returns/",
+                new CreateSalesReturnRequest(_returnDate.Value, _invoice.Id, lines));
+            Snackbar.Add("Return posted — stock restocked, customer credited.", Severity.Success);
+            _invoice = null;
+            _returnLines = [];
+            _returns = await Api.GetListAsync<SalesReturnDto>("api/sales-returns/");
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

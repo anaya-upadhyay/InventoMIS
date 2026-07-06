@@ -1,0 +1,44 @@
+@page "/"
+@attribute [Authorize]
+@inject InventoApiClient Api
+
+<PageTitle>Dashboard — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Dashboard</MudText>
+
+@if (_me is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.subtitle1">Signed in via API as</MudText>
+                <MudText Typo="Typo.h6">@_me.UserName</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    Roles: @string.Join(", ", _me.Roles)
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4">
+                <MudText Typo="Typo.subtitle1">Status</MudText>
+                <MudText Typo="Typo.body2">
+                    Foundation is up: Blazor Interactive Server, cookie auth shared with the API,
+                    SQLite database migrated and seeded. Modules arrive in Phase 2.
+                </MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private InventoApiClient.MeResponse? _me;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _me = await Api.GetMeAsync();
+    }
+}

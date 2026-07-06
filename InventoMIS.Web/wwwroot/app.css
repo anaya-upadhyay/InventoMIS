@@ -1,0 +1,61 @@
+/* Minimal app-level styles; all component styling comes from MudBlazor + the central theme. */
+
+html, body {
+    margin: 0;
+    font-family: 'Roboto', 'Segoe UI', Helvetica, Arial, sans-serif;
+}
+
+.login-wrapper {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #156064 0%, #0b3d40 100%);
+}
+
+.login-label {
+    display: block;
+    font-size: 0.8rem;
+    color: #566;
+    margin-bottom: 4px;
+}
+
+.login-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid #c3cdcd;
+    border-radius: 4px;
+    font-size: 1rem;
+}
+
+.login-input:focus {
+    outline: 2px solid #156064;
+    border-color: #156064;
+}
+
+.login-remember {
+    font-size: 0.85rem;
+    color: #445;
+}
+
+#blazor-error-ui {
+    color-scheme: light only;
+    background: #fffbe5;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}

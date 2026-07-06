@@ -1,0 +1,107 @@
+@page "/setups/banks"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Banks — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Banks &amp; Bank Accounts</MudText>
+
+<MudGrid>
+    <MudItem xs="12" md="5">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-3">Banks</MudText>
+            <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+                <MudTextField @bind-Value="_newBank" Label="Bank name" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddBankAsync"
+                           StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+            </MudStack>
+            <MudList T="string" Dense="true">
+                @foreach (var bank in _banks)
+                {
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.AccountBalance">@bank.Name</MudListItem>
+                }
+            </MudList>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" md="7">
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h6" Class="mb-3">Company Bank Accounts</MudText>
+            <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+                <MudSelect T="int?" @bind-Value="_newAccountBankId" Label="Bank" Style="min-width: 200px;">
+                    @foreach (var bank in _banks)
+                    {
+                        <MudSelectItem T="int?" Value="@bank.Id">@bank.Name</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudTextField @bind-Value="_newHolder" Label="Account holder" />
+                <MudTextField @bind-Value="_newNumber" Label="Account number" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAccountAsync"
+                           StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+            </MudStack>
+            <MudDataGrid T="BankAccountDto" Items="_accounts" Dense="true" Hover="true">
+                <Columns>
+                    <PropertyColumn Property="x => x.BankName" Title="Bank" />
+                    <PropertyColumn Property="x => x.HolderName" Title="Holder" />
+                    <PropertyColumn Property="x => x.AccountNumber" Title="Account No" />
+                </Columns>
+            </MudDataGrid>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<BankDto> _banks = [];
+    private List<BankAccountDto> _accounts = [];
+    private string _newBank = "";
+    private int? _newAccountBankId;
+    private string _newHolder = "";
+    private string _newNumber = "";
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _banks = await Api.GetListAsync<BankDto>("api/setups/banks");
+        _accounts = await Api.GetListAsync<BankAccountDto>("api/setups/bank-accounts");
+    }
+
+    private async Task AddBankAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newBank))
+            return;
+        try
+        {
+            await Api.PostAsync("api/setups/banks", new BankDto(0, _newBank.Trim()));
+            _newBank = "";
+            await ReloadAsync();
+            Snackbar.Add("Bank added (ledger account created).", Severity.Success);
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task AddAccountAsync()
+    {
+        if (_newAccountBankId is null || string.IsNullOrWhiteSpace(_newHolder)
+            || string.IsNullOrWhiteSpace(_newNumber))
+        {
+            Snackbar.Add("Bank, holder and account number are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/setups/bank-accounts",
+                new BankAccountDto(0, _newAccountBankId.Value, _newHolder.Trim(), _newNumber.Trim()));
+            _newHolder = _newNumber = "";
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

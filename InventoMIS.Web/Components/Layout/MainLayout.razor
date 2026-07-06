@@ -1,0 +1,76 @@
+@inherits LayoutComponentBase
+@inject InventoMIS.Data.AppDbContext Db
+@inject NavigationManager Navigation
+
+<MudThemeProvider Theme="InventoMIS.Web.Theme.InventoTheme.Default" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start"
+                       OnClick="ToggleDrawer" />
+        <MudText Typo="Typo.h6" Class="ml-2">InventoMIS</MudText>
+        <MudSpacer />
+        <MudStack Spacing="0" Class="mr-4" AlignItems="AlignItems.End" Style="opacity: 0.9;">
+            <MudText Typo="Typo.body2">@DateTime.Today.ToString("yyyy-MM-dd")</MudText>
+            <BsDate Date="DateTime.Today" Long="true" Class="" />
+        </MudStack>
+        <AuthorizeView>
+            <Authorized>
+                <MudText Typo="Typo.body2" Class="mr-1">@context.User.Identity?.Name</MudText>
+                <MudIconButton Icon="@Icons.Material.Filled.Key" Color="Color.Inherit"
+                               Href="account/change-password" title="Change password" />
+                <form method="post" action="account/logout">
+                    <AntiforgeryToken />
+                    <MudIconButton Icon="@Icons.Material.Filled.Logout" Color="Color.Inherit"
+                                   ButtonType="ButtonType.Submit" title="Sign out" />
+                </form>
+            </Authorized>
+        </AuthorizeView>
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen" Elevation="1" ClipMode="DrawerClipMode.Always">
+        <NavMenu />
+    </MudDrawer>
+
+    <MudMainContent Class="pa-4">
+        @Body
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private bool _drawerOpen = true;
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+
+    /// <summary>
+    /// Forced-password-change guard: users flagged MustChangePassword (migrated users,
+    /// fresh seeds, admin resets) are sent to the change page before anything else.
+    /// The change page itself uses EmptyLayout, so this guard never loops.
+    /// </summary>
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is null)
+            return;
+        var user = (await AuthState).User;
+        if (user.Identity?.IsAuthenticated != true)
+            return;
+        var userName = user.Identity.Name;
+        var mustChange = await Db.Users
+            .Where(u => u.UserName == userName)
+            .Select(u => u.MustChangePassword)
+            .FirstOrDefaultAsync();
+        if (mustChange)
+            Navigation.NavigateTo("account/change-password?forced=1", forceLoad: true);
+    }
+}

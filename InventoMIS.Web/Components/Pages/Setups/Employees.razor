@@ -1,0 +1,79 @@
+@page "/setups/employees"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Employees — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Employees</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 900px;">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudTextField @bind-Value="_first" Label="First name" />
+        <MudTextField @bind-Value="_last" Label="Last name" />
+        <MudTextField @bind-Value="_contact" Label="Contact" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync"
+                   StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+    </MudStack>
+
+    <MudDataGrid T="EmployeeDto" Items="_employees" Dense="true" Hover="true">
+        <Columns>
+            <PropertyColumn Property="x => x.FirstName" Title="First name" />
+            <PropertyColumn Property="x => x.LastName" Title="Last name" />
+            <PropertyColumn Property="x => x.Contact1" Title="Contact" />
+            <PropertyColumn Property="x => x.Email" Title="Email" />
+            <TemplateColumn Title="Active">
+                <CellTemplate>
+                    <MudSwitch T="bool" Value="@context.Item.IsActive" Color="Color.Primary"
+                               ValueChanged="@(v => ToggleActiveAsync(context.Item, v))" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    private List<EmployeeDto> _employees = [];
+    private string _first = "";
+    private string _last = "";
+    private string _contact = "";
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync() =>
+        _employees = await Api.GetListAsync<EmployeeDto>("api/setups/employees/?includeInactive=true");
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_first))
+        {
+            Snackbar.Add("First name is required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/setups/employees/",
+                new EmployeeDto(0, _first.Trim(), _last, _contact, null, null, null, true));
+            _first = _last = _contact = "";
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task ToggleActiveAsync(EmployeeDto e, bool active)
+    {
+        try
+        {
+            await Api.PutAsync($"api/setups/employees/{e.Id}", e with { IsActive = active });
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

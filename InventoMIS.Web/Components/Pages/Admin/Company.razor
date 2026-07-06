@@ -1,0 +1,102 @@
+@page "/admin/company"
+@attribute [Authorize(Roles = "Admin")]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Company Settings — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Company Settings</MudText>
+
+@if (_loaded)
+{
+    <MudPaper Class="pa-4" Style="max-width: 720px;">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_companyName" Label="Company name" Required="true" /></MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_address" Label="Address" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_panNo" Label="PAN No" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_vatNo" Label="VAT No" /></MudItem>
+            <MudItem xs="6" md="3">
+                <MudNumericField @bind-Value="_vatPercent" Label="Default VAT %" Min="0" Max="100" Format="N2" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="string" @bind-Value="_inventoryMode" Label="Inventory mode">
+                    <MudSelectItem T="string" Value="@("General")">General</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Shoe")">Shoe (cartons/pairs)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_contactDetails" Label="Contact details" /></MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_currentGodownId" Label="Current godown" Clearable="true">
+                    @foreach (var g in _godowns)
+                    {
+                        <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="string" @bind-Value="_creditPolicy" Label="Credit limit policy">
+                    <MudSelectItem T="string" Value="@("Ignore")">Ignore</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Warn")">Warn</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Block")">Block</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+        <MudStack Row="true" Class="mt-4" Justify="Justify.FlexEnd">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
+                       StartIcon="@Icons.Material.Filled.Save">Save</MudButton>
+        </MudStack>
+    </MudPaper>
+}
+else
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+
+@code {
+    private bool _loaded;
+    private string _companyName = "";
+    private string? _address;
+    private string? _panNo;
+    private string? _vatNo;
+    private decimal _vatPercent;
+    private string? _contactDetails;
+    private string _inventoryMode = "General";
+    private int? _currentGodownId;
+    private string _creditPolicy = "Warn";
+    private List<GodownDto> _godowns = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+        var s = await Api.GetAsync<CompanySettingsDto>("api/admin/company/");
+        if (s is not null)
+        {
+            _companyName = s.CompanyName;
+            _address = s.Address;
+            _panNo = s.PanNo;
+            _vatNo = s.VatNo;
+            _vatPercent = s.DefaultVatPercent;
+            _contactDetails = s.ContactDetails;
+            _inventoryMode = s.InventoryMode;
+            _currentGodownId = s.CurrentGodownId;
+            _creditPolicy = s.CreditLimitPolicy;
+        }
+        _loaded = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Api.PutAsync("api/admin/company/", new CompanySettingsDto(
+                _companyName, _address, _panNo, _vatNo, _vatPercent, _contactDetails,
+                _inventoryMode, _currentGodownId, _creditPolicy));
+            Snackbar.Add("Settings saved.", Severity.Success);
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

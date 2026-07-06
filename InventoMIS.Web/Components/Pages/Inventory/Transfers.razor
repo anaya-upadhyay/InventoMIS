@@ -1,0 +1,136 @@
+﻿@page "/inventory/transfers"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Godown Transfers — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Godown Transfers</MudText>
+
+<MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4">
+    <MudTabPanel Text="New Transfer" Icon="@Icons.Material.Filled.SwapHoriz">
+        <MudGrid Spacing="2">
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_fromGodownId" Label="From godown"
+                           SelectedValuesChanged="@(_ => LoadSourceStockAsync())">
+                    @foreach (var g in _godowns)
+                    {
+                        <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_toGodownId" Label="To godown">
+                    @foreach (var g in _godowns.Where(g => g.Id != _fromGodownId))
+                    {
+                        <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudDatePicker @bind-Date="_transferDate" Label="Date" />
+                <BsDate Date="_transferDate" />
+            </MudItem>
+        </MudGrid>
+
+        <MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">
+            Stock in source godown — enter quantities to transfer:
+        </MudText>
+        <MudDataGrid T="TransferRow" Items="_sourceStock" Dense="true" ReadOnly="false"
+                     EditMode="DataGridEditMode.Cell">
+            <Columns>
+                <PropertyColumn Property="x => x.ItemCode" Title="Code" Editable="false" />
+                <PropertyColumn Property="x => x.ItemName" Title="Item" Editable="false" />
+                <PropertyColumn Property="x => x.VariantName" Title="Variant" Editable="false" />
+                <PropertyColumn Property="x => x.Available" Title="Available" Editable="false" />
+                <PropertyColumn Property="x => x.TransferQty" Title="Transfer qty" Editable="true" />
+            </Columns>
+        </MudDataGrid>
+
+        <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync"
+                       StartIcon="@Icons.Material.Filled.SwapHoriz">Transfer</MudButton>
+        </MudStack>
+    </MudTabPanel>
+
+    <MudTabPanel Text="History" Icon="@Icons.Material.Filled.History">
+        <MudDataGrid T="TransferDto" Items="_history" Dense="true" Hover="true">
+            <Columns>
+                <PropertyColumn Property="x => x.DocumentNumber" Title="Document" />
+                <PropertyColumn Property="x => x.TransferDate" Title="Date" Format="yyyy-MM-dd" />
+                <PropertyColumn Property="x => x.FromGodownName" Title="From" />
+                <PropertyColumn Property="x => x.ToGodownName" Title="To" />
+                <PropertyColumn Property="x => x.LineCount" Title="Lines" />
+            </Columns>
+        </MudDataGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private sealed class TransferRow
+    {
+        public int ItemId { get; init; }
+        public int? ItemVariantId { get; init; }
+        public string ItemCode { get; init; } = "";
+        public string ItemName { get; init; } = "";
+        public string? VariantName { get; init; }
+        public decimal Available { get; init; }
+        public decimal TransferQty { get; set; }
+    }
+
+    private List<GodownDto> _godowns = [];
+    private List<TransferRow> _sourceStock = [];
+    private List<TransferDto> _history = [];
+    private int? _fromGodownId;
+    private int? _toGodownId;
+    private DateTime? _transferDate = DateTime.Today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+        _history = await Api.GetListAsync<TransferDto>("api/inventory/transfers");
+    }
+
+    private async Task LoadSourceStockAsync()
+    {
+        if (_fromGodownId is null)
+            return;
+        var rows = await Api.GetListAsync<StockRowDto>(
+            $"api/inventory/stock?godownId={_fromGodownId}");
+        _sourceStock = rows.Select(r => new TransferRow
+        {
+            ItemId = r.ItemId,
+            ItemVariantId = r.ItemVariantId,
+            ItemCode = r.ItemCode,
+            ItemName = r.ItemName,
+            VariantName = r.VariantName,
+            Available = r.Quantity,
+        }).ToList();
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync()
+    {
+        var lines = _sourceStock.Where(r => r.TransferQty > 0)
+            .Select(r => new TransferLineRequest(r.ItemId, r.ItemVariantId, r.TransferQty))
+            .ToList();
+        if (_fromGodownId is null || _toGodownId is null || _transferDate is null || lines.Count == 0)
+        {
+            Snackbar.Add("Both godowns, a date, and at least one quantity are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/inventory/transfers", new CreateTransferRequest(
+                _transferDate.Value, _fromGodownId.Value, _toGodownId.Value, lines));
+            Snackbar.Add("Transfer posted — stock moved.", Severity.Success);
+            await LoadSourceStockAsync();
+            _history = await Api.GetListAsync<TransferDto>("api/inventory/transfers");
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

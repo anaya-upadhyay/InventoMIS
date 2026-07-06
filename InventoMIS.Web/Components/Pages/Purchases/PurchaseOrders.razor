@@ -1,0 +1,224 @@
+﻿@page "/purchases/orders"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Purchase Orders — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Purchase Orders</MudText>
+
+<MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4">
+    <MudTabPanel Text="New Order" Icon="@Icons.Material.Filled.NoteAdd">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="4">
+                <MudAutocomplete T="SupplierDto" @bind-Value="_supplier" Label="Supplier"
+                                 SearchFunc="SearchSuppliersAsync"
+                                 ToStringFunc="@(s => s?.CompanyName ?? "")"
+                                 Clearable="true" MinCharacters="0" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudDatePicker @bind-Date="_orderDate" Label="Order date" />
+                <BsDate Date="_orderDate" />
+            </MudItem>
+        </MudGrid>
+
+        <MudGrid Spacing="2" Class="align-end mt-1">
+            <MudItem xs="12" md="4">
+                <MudAutocomplete T="ItemDto" @bind-Value="_lineItem" Label="Item"
+                                 SearchFunc="SearchItemsAsync"
+                                 ToStringFunc="@(i => i is null ? "" : $"{i.Code} — {i.Name}")"
+                                 Clearable="true" MinCharacters="0" />
+            </MudItem>
+            <MudItem xs="4" md="2">
+                <MudNumericField @bind-Value="_lineQty" Label="Qty" Min="0.01m" />
+            </MudItem>
+            <MudItem xs="4" md="2">
+                <MudNumericField @bind-Value="_lineCost" Label="Cost" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="4" md="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddLine"
+                           StartIcon="@Icons.Material.Filled.Add">Add line</MudButton>
+            </MudItem>
+        </MudGrid>
+
+        <MudTable Items="_lines" Dense="true" Class="mt-3">
+            <HeaderContent>
+                <MudTh>Item</MudTh><MudTh>Qty</MudTh><MudTh>Cost</MudTh><MudTh />
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.Label</MudTd>
+                <MudTd>@context.Request.Quantity</MudTd>
+                <MudTd>@context.Request.CostPrice.ToString("N2")</MudTd>
+                <MudTd>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                   OnClick="@(() => _lines.Remove(context))" />
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">
+                Place Order
+            </MudButton>
+        </MudStack>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Orders / Receiving" Icon="@Icons.Material.Filled.LocalShipping">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+            <MudSelect T="int?" @bind-Value="_receiveGodownId" Label="Receive into godown"
+                       Style="max-width: 260px;">
+                @foreach (var g in _godowns)
+                {
+                    <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudStack>
+
+        @foreach (var order in _orders)
+        {
+            <MudPaper Class="pa-3 mb-3" Elevation="1">
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.subtitle1">
+                        @order.DocumentNumber — @order.SupplierName (@order.OrderDate.ToString("yyyy-MM-dd"))
+                    </MudText>
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(order.Status)">
+                        @order.Status
+                    </MudChip>
+                    <MudSpacer />
+                    @if (order.Status is "Ordered" or "PartiallyReceived")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                   OnClick="@(() => ReceiveAllAsync(order))">
+                            Receive outstanding
+                        </MudButton>
+                    }
+                </MudStack>
+                <MudSimpleTable Dense="true" Class="mt-2">
+                    <thead>
+                        <tr><th>Item</th><th>Ordered</th><th>Received</th><th>Cost</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in order.Lines)
+                        {
+                            <tr>
+                                <td>@line.ItemCode — @line.ItemName</td>
+                                <td>@line.Quantity</td>
+                                <td>@line.ReceivedQuantity</td>
+                                <td>@line.CostPrice.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        }
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private sealed record LineRow(PurchaseOrderLineRequest Request, string Label);
+
+    private SupplierDto? _supplier;
+    private DateTime? _orderDate = DateTime.Today;
+    private ItemDto? _lineItem;
+    private decimal _lineQty = 1;
+    private decimal _lineCost;
+    private readonly List<LineRow> _lines = [];
+    private List<PurchaseOrderDto> _orders = [];
+    private List<GodownDto> _godowns = [];
+    private int? _receiveGodownId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+        _receiveGodownId = _godowns.FirstOrDefault(g => g.IsActive)?.Id;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync() =>
+        _orders = await Api.GetListAsync<PurchaseOrderDto>("api/purchase-orders/");
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Received" => Color.Success,
+        "PartiallyReceived" => Color.Warning,
+        "Cancelled" => Color.Error,
+        _ => Color.Info,
+    };
+
+    private async Task<IEnumerable<SupplierDto>> SearchSuppliersAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/suppliers/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<SupplierDto>(url, ct);
+    }
+
+    private async Task<IEnumerable<ItemDto>> SearchItemsAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/items/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<ItemDto>(url, ct);
+    }
+
+    private void AddLine()
+    {
+        if (_lineItem is null || _lineQty <= 0)
+            return;
+        if (_lineCost <= 0)
+            _lineCost = _lineItem.DefaultCostPrice;
+        _lines.Add(new LineRow(
+            new PurchaseOrderLineRequest(_lineItem.Id, null, _lineQty, _lineCost, null),
+            $"{_lineItem.Code} — {_lineItem.Name}"));
+        _lineItem = null;
+        _lineQty = 1;
+        _lineCost = 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_supplier is null || _orderDate is null || _lines.Count == 0)
+        {
+            Snackbar.Add("Supplier, date and at least one line are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/purchase-orders/", new CreatePurchaseOrderRequest(
+                _orderDate.Value, _supplier.Id, null, _lines.Select(l => l.Request).ToList()));
+            Snackbar.Add("Order placed.", Severity.Success);
+            _lines.Clear();
+            _supplier = null;
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task ReceiveAllAsync(PurchaseOrderDto order)
+    {
+        if (_receiveGodownId is null)
+        {
+            Snackbar.Add("Pick a godown to receive into.", Severity.Warning);
+            return;
+        }
+        var lines = order.Lines
+            .Where(l => l.ReceivedQuantity < l.Quantity)
+            .Select(l => new ReceiveOrderLine(l.Id, l.Quantity - l.ReceivedQuantity))
+            .ToList();
+        try
+        {
+            await Api.PostAsync($"api/purchase-orders/{order.Id}/receive",
+                new ReceivePurchaseOrderRequest(_receiveGodownId.Value, lines));
+            Snackbar.Add("Received — stock posted.", Severity.Success);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

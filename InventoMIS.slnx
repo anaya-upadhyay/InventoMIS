@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="InventoMIS.Api/InventoMIS.Api.csproj" />
+  <Project Path="InventoMIS.Core/InventoMIS.Core.csproj" />
+  <Project Path="InventoMIS.Data/InventoMIS.Data.csproj" />
+  <Project Path="InventoMIS.Migration/InventoMIS.Migration.csproj" />
+  <Project Path="InventoMIS.Tests/InventoMIS.Tests.csproj" />
+  <Project Path="InventoMIS.Web/InventoMIS.Web.csproj" />
+</Solution>

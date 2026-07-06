@@ -1,0 +1,133 @@
+@page "/admin/users"
+@attribute [Authorize(Roles = "Admin")]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Users — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Users</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 1000px;">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudTextField @bind-Value="_newUserName" Label="Username" />
+        <MudTextField @bind-Value="_newFullName" Label="Full name" />
+        <MudTextField @bind-Value="_newPassword" Label="Password" InputType="InputType.Password" />
+        <MudSelect T="string" @bind-Value="_newRole" Label="Role" Style="min-width: 140px;">
+            <MudSelectItem T="string" Value="@("Admin")">Admin</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Salesman")">Salesman</MudSelectItem>
+        </MudSelect>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync"
+                   StartIcon="@Icons.Material.Filled.PersonAdd">Create</MudButton>
+    </MudStack>
+
+    <MudDataGrid T="UserDto" Items="_users" Dense="true" Hover="true">
+        <Columns>
+            <PropertyColumn Property="x => x.UserName" Title="Username" />
+            <PropertyColumn Property="x => x.FullName" Title="Full name" />
+            <TemplateColumn Title="Roles">
+                <CellTemplate>@string.Join(", ", context.Item.Roles)</CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn Title="Active">
+                <CellTemplate>
+                    <MudSwitch T="bool" Value="@context.Item.IsActive" Color="Color.Primary"
+                               ValueChanged="@(_ => ToggleActiveAsync(context.Item))" />
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn CellClass="d-flex justify-end">
+                <CellTemplate>
+                    <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.LockReset"
+                               OnClick="@(() => OpenReset(context.Item))">Reset password</MudButton>
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+<MudDialog @bind-Visible="_resetOpen">
+    <TitleContent>
+        <MudText Typo="Typo.h6">Reset password — @_resetUser?.UserName</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_resetPassword" Label="New password" InputType="InputType.Password" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _resetOpen = false)">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ResetAsync">Reset</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<UserDto> _users = [];
+    private string _newUserName = "";
+    private string _newFullName = "";
+    private string _newPassword = "";
+    private string _newRole = "Salesman";
+    private bool _resetOpen;
+    private UserDto? _resetUser;
+    private string _resetPassword = "";
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync() =>
+        _users = await Api.GetListAsync<UserDto>("api/admin/users/");
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newUserName) || string.IsNullOrWhiteSpace(_newPassword))
+        {
+            Snackbar.Add("Username and password are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/admin/users/",
+                new CreateUserRequest(_newUserName.Trim(), _newFullName, null, _newPassword, _newRole));
+            _newUserName = _newFullName = _newPassword = "";
+            Snackbar.Add("User created.", Severity.Success);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task ToggleActiveAsync(UserDto user)
+    {
+        try
+        {
+            await Api.PostAsync<object?>($"api/admin/users/{user.Id}/toggle-active", null);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+            await ReloadAsync();
+        }
+    }
+
+    private void OpenReset(UserDto user)
+    {
+        _resetUser = user;
+        _resetPassword = "";
+        _resetOpen = true;
+    }
+
+    private async Task ResetAsync()
+    {
+        if (_resetUser is null || string.IsNullOrWhiteSpace(_resetPassword))
+            return;
+        try
+        {
+            await Api.PostAsync($"api/admin/users/{_resetUser.Id}/reset-password",
+                new ResetPasswordRequest(_resetPassword));
+            _resetOpen = false;
+            Snackbar.Add("Password reset.", Severity.Success);
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

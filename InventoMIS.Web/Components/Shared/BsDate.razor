@@ -1,0 +1,22 @@
+@* Bikram Sambat companion label for an AD date picker (legacy users think in BS, §4.17). *@
+@inject InventoMIS.Data.Services.NepaliDateService NepaliDates
+
+@if (_label is not null)
+{
+    <MudText Typo="Typo.caption" Class="@Class" Style="white-space: nowrap;">
+        BS: @_label
+    </MudText>
+}
+
+@code {
+    [Parameter] public DateTime? Date { get; set; }
+    /// <summary>Long form ("21 Ashadh 2083") instead of "21/03/2083".</summary>
+    [Parameter] public bool Long { get; set; }
+    /// <summary>CSS class for the caption; pass "" to inherit (e.g. on the app bar).</summary>
+    [Parameter] public string Class { get; set; } = "mud-text-secondary";
+
+    private string? _label;
+
+    protected override void OnParametersSet() =>
+        _label = Long ? NepaliDates.ToBsLong(Date) : NepaliDates.ToBsString(Date);
+}

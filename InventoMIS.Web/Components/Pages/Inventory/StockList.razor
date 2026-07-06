@@ -1,0 +1,64 @@
+@page "/inventory/stock"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Stock — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Stock List</MudText>
+
+<MudPaper Class="pa-4">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudSelect T="int?" @bind-Value="_godownId" Label="Godown" Clearable="true"
+                   SelectedValuesChanged="@(_ => ReloadAsync())" Style="max-width: 240px;">
+            @foreach (var g in _godowns)
+            {
+                <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField @bind-Value="_filter" Label="Filter by code/name" Immediate="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+        <MudSpacer />
+        <MudText Typo="Typo.subtitle2">
+            @Filtered.Count() rows, total qty @Filtered.Sum(r => r.Quantity)
+        </MudText>
+    </MudStack>
+
+    <MudDataGrid T="StockRowDto" Items="Filtered" Dense="true" Hover="true" Groupable="true">
+        <Columns>
+            <PropertyColumn Property="x => x.ItemCode" Title="Code" />
+            <PropertyColumn Property="x => x.ItemName" Title="Item" />
+            <PropertyColumn Property="x => x.VariantName" Title="Color/Variant" />
+            <PropertyColumn Property="x => x.GodownName" Title="Godown" />
+            <PropertyColumn Property="x => x.Quantity" Title="Quantity" />
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    private List<GodownDto> _godowns = [];
+    private List<StockRowDto> _rows = [];
+    private int? _godownId;
+    private string _filter = "";
+
+    private IEnumerable<StockRowDto> Filtered => string.IsNullOrWhiteSpace(_filter)
+        ? _rows
+        : _rows.Where(r =>
+            r.ItemCode.Contains(_filter, StringComparison.OrdinalIgnoreCase)
+            || r.ItemName.Contains(_filter, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        var url = "api/inventory/stock";
+        if (_godownId is not null)
+            url += $"?godownId={_godownId}";
+        _rows = await Api.GetListAsync<StockRowDto>(url);
+        StateHasChanged();
+    }
+}

@@ -1,0 +1,89 @@
+@page "/accounts/trial-balance"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Trial Balance — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Trial Balance</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 900px;">
+    <MudGrid Spacing="2" Class="mb-3">
+        <MudItem xs="6" md="3">
+            <MudSelect T="int?" @bind-Value="_bookId" Label="Fiscal book"
+                       SelectedValuesChanged="@(_ => ReloadAsync())">
+                @foreach (var b in _books)
+                {
+                    <MudSelectItem T="int?" Value="@b.Id">@b.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <MudDatePicker @bind-Date="_asOf" Label="As of (optional)" Clearable="true" />
+        </MudItem>
+        <MudItem xs="6" md="2" Class="d-flex align-center">
+            <MudButton Variant="Variant.Outlined" OnClick="ReloadAsync"
+                       StartIcon="@Icons.Material.Filled.Refresh">View</MudButton>
+        </MudItem>
+    </MudGrid>
+
+    @if (_data is not null)
+    {
+        <MudSimpleTable Dense="true" Bordered="true">
+            <thead>
+                <tr><th>Code</th><th>Account</th>
+                    <th style="text-align:right">Debit</th>
+                    <th style="text-align:right">Credit</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _data.Rows)
+                {
+                    <tr>
+                        <td>@row.Code</td>
+                        <td>@row.Name</td>
+                        <td style="text-align:right">@(row.Debit == 0 ? "" : row.Debit.ToString("N2"))</td>
+                        <td style="text-align:right">@(row.Credit == 0 ? "" : row.Credit.ToString("N2"))</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr style="font-weight:bold">
+                    <td colspan="2">Totals</td>
+                    <td style="text-align:right">@_data.TotalDebit.ToString("N2")</td>
+                    <td style="text-align:right">@_data.TotalCredit.ToString("N2")</td>
+                </tr>
+            </tfoot>
+        </MudSimpleTable>
+        @if (_data.TotalDebit != _data.TotalCredit)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-2">
+                Trial balance does not balance — data integrity problem, contact support.
+            </MudAlert>
+        }
+    }
+</MudPaper>
+
+@code {
+    private List<FiscalBookDto> _books = [];
+    private int? _bookId;
+    private DateTime? _asOf;
+    private TrialBalanceDto? _data;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _books = await Api.GetListAsync<FiscalBookDto>("api/accounting/books");
+        _bookId = _books.FirstOrDefault(b => !b.IsClosed)?.Id ?? _books.FirstOrDefault()?.Id;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_bookId is null)
+            return;
+        var url = $"api/accounting/trial-balance?fiscalBookId={_bookId}";
+        if (_asOf is not null)
+            url += $"&asOf={_asOf:yyyy-MM-dd}";
+        _data = await Api.GetAsync<TrialBalanceDto>(url);
+        StateHasChanged();
+    }
+}

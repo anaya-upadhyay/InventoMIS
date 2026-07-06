@@ -1,0 +1,93 @@
+@page "/setups/categories"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Categories — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Categories &amp; Sub-categories</MudText>
+
+<MudGrid>
+    <MudItem xs="12" md="5">
+        <LookupCrudPage Title="Categories" Endpoint="api/setups/categories" ItemLabel="category" />
+    </MudItem>
+    <MudItem xs="12" md="7">
+        <MudText Typo="Typo.h5" Class="mb-4">Sub-categories</MudText>
+        <MudPaper Class="pa-4">
+            <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+                <MudSelect T="int?" @bind-Value="_newCategoryId" Label="Category" Style="min-width: 180px;">
+                    @foreach (var c in _categories)
+                    {
+                        <MudSelectItem T="int?" Value="@c.Id">@c.Name</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudTextField @bind-Value="_newName" Label="New sub-category" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync"
+                           StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+            </MudStack>
+
+            <MudDataGrid T="SubCategoryDto" Items="_subCategories" Dense="true" Hover="true">
+                <Columns>
+                    <PropertyColumn Property="x => x.Name" Title="Sub-category" />
+                    <PropertyColumn Property="x => x.CategoryName" Title="Category" />
+                    <TemplateColumn CellClass="d-flex justify-end">
+                        <CellTemplate>
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                           OnClick="@(() => DeleteAsync(context.Item))" />
+                        </CellTemplate>
+                    </TemplateColumn>
+                </Columns>
+            </MudDataGrid>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private List<LookupDto> _categories = [];
+    private List<SubCategoryDto> _subCategories = [];
+    private int? _newCategoryId;
+    private string _newName = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _categories = await Api.GetListAsync<LookupDto>("api/setups/categories");
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync() =>
+        _subCategories = await Api.GetListAsync<SubCategoryDto>("api/setups/subcategories");
+
+    private async Task AddAsync()
+    {
+        if (_newCategoryId is null || string.IsNullOrWhiteSpace(_newName))
+        {
+            Snackbar.Add("Pick a category and enter a name.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/setups/subcategories",
+                new SubCategoryDto(0, _newName.Trim(), _newCategoryId.Value));
+            _newName = "";
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task DeleteAsync(SubCategoryDto item)
+    {
+        try
+        {
+            await Api.DeleteAsync($"api/setups/subcategories/{item.Id}");
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+}

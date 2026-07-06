@@ -1,0 +1,152 @@
+@page "/reports/{ReportKey}"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject IConfiguration Configuration
+@using InventoMIS.Core.Contracts
+
+<PageTitle>@(_table?.Title ?? "Report") — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">@(_table?.Title ?? "Report")</MudText>
+
+<MudPaper Class="pa-4">
+    <MudGrid Spacing="2" Class="mb-3 align-end">
+        @if (HasDateFilter)
+        {
+            <MudItem xs="6" md="2">
+                <MudDatePicker @bind-Date="_from" Label="From" Clearable="true" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudDatePicker @bind-Date="_to" Label="To" Clearable="true" />
+            </MudItem>
+        }
+        @if (ReportKey == ReportKeys.Stock)
+        {
+            <MudItem xs="6" md="3">
+                <MudSelect T="int?" @bind-Value="_godownId" Label="Godown" Clearable="true">
+                    @foreach (var g in _godowns)
+                    {
+                        <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        }
+        @if (ReportKey == ReportKeys.Aging)
+        {
+            <MudItem xs="6" md="3">
+                <MudSelect T="string" @bind-Value="_partyKind" Label="Party type">
+                    <MudSelectItem T="string" Value="@("Customer")">Customers (receivables)</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Supplier")">Suppliers (payables)</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        }
+        <MudItem xs="12" md="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ReloadAsync"
+                       StartIcon="@Icons.Material.Filled.Refresh">View</MudButton>
+        </MudItem>
+        <MudItem xs="12" md="3" Class="d-flex justify-end gap-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Success" Href="@ExportUrl("xlsx")"
+                       Target="_blank" StartIcon="@Icons.Custom.FileFormats.FileExcel">Excel</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Href="@ExportUrl("pdf")"
+                       Target="_blank" StartIcon="@Icons.Custom.FileFormats.FilePdf">PDF</MudButton>
+        </MudItem>
+    </MudGrid>
+
+    @if (_table is null)
+    {
+        <MudProgressCircular Indeterminate="true" />
+    }
+    else
+    {
+        <MudText Typo="Typo.subtitle2" Class="mb-2 mud-text-secondary">@_table.Subtitle</MudText>
+        <div style="overflow-x: auto;">
+            <MudSimpleTable Dense="true" Hover="true" Bordered="true">
+                <thead>
+                    <tr>
+                        @foreach (var column in _table.Columns)
+                        {
+                            <th style="@(column.IsNumeric ? "text-align:right" : "")">@column.Header</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _table.Rows)
+                    {
+                        <tr>
+                            @for (var c = 0; c < _table.Columns.Count; c++)
+                            {
+                                <td style="@(_table.Columns[c].IsNumeric ? "text-align:right" : "")">@row[c]</td>
+                            }
+                        </tr>
+                    }
+                    @if (_table.Rows.Count == 0)
+                    {
+                        <tr><td colspan="@_table.Columns.Count"><i>No data for the selected filters.</i></td></tr>
+                    }
+                </tbody>
+                @if (_table.TotalsRow is not null)
+                {
+                    <tfoot>
+                        <tr style="font-weight: bold;">
+                            @for (var c = 0; c < _table.Columns.Count; c++)
+                            {
+                                <td style="@(_table.Columns[c].IsNumeric ? "text-align:right" : "")">
+                                    @_table.TotalsRow[c]
+                                </td>
+                            }
+                        </tr>
+                    </tfoot>
+                }
+            </MudSimpleTable>
+        </div>
+    }
+</MudPaper>
+
+@code {
+    [Parameter] public string ReportKey { get; set; } = "";
+
+    private ReportTable? _table;
+    private List<GodownDto> _godowns = [];
+    private DateTime? _from;
+    private DateTime? _to;
+    private int? _godownId;
+    private string _partyKind = "Customer";
+
+    private bool HasDateFilter => ReportKey is ReportKeys.Sales or ReportKeys.Purchases
+        or ReportKeys.PurchaseOrders or ReportKeys.ProductSales or ReportKeys.Transfers;
+
+    protected override async Task OnInitializedAsync() =>
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _table = null;
+        await ReloadAsync();
+    }
+
+    private string Query(string format)
+    {
+        var parts = new List<string> { $"format={format}" };
+        if (_from is not null)
+            parts.Add($"from={_from:yyyy-MM-dd}");
+        if (_to is not null)
+            parts.Add($"to={_to:yyyy-MM-dd}");
+        if (_godownId is not null)
+            parts.Add($"godownId={_godownId}");
+        if (ReportKey == ReportKeys.Aging)
+            parts.Add($"partyKind={_partyKind}");
+        return string.Join('&', parts);
+    }
+
+    // Direct browser link to the API — the auth cookie is host-scoped, so it rides along.
+    private string ExportUrl(string format)
+    {
+        var baseUrl = (Configuration["Api:BaseUrl"] ?? "http://localhost:5109/").TrimEnd('/');
+        return $"{baseUrl}/api/reports/{ReportKey}?{Query(format)}";
+    }
+
+    private async Task ReloadAsync()
+    {
+        _table = await Api.GetAsync<ReportTable>($"api/reports/{ReportKey}?{Query("json")}");
+        StateHasChanged();
+    }
+}

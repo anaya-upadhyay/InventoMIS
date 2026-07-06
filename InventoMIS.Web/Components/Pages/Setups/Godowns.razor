@@ -1,0 +1,82 @@
+@page "/setups/godowns"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Godowns — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Godowns (Warehouses)</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 760px;">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudTextField @bind-Value="_newName" Label="Godown name" />
+        <MudTextField @bind-Value="_newPlace" Label="Place" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync"
+                   StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+    </MudStack>
+
+    <MudDataGrid T="GodownDto" Items="_godowns" Dense="true" Hover="true" ReadOnly="false"
+                 EditMode="DataGridEditMode.Cell"
+                 CommittedItemChanges="@(async (GodownDto g) => { await UpdateAsync(g); return DataGridEditFormAction.Close; })">
+        <Columns>
+            <PropertyColumn Property="x => x.Name" Title="Godown" Editable="true" />
+            <PropertyColumn Property="x => x.Place" Title="Place" Editable="true" />
+            <TemplateColumn Title="Active" Editable="false">
+                <CellTemplate>
+                    <MudSwitch T="bool" Value="@context.Item.IsActive" Color="Color.Primary"
+                               ValueChanged="@(v => ToggleActiveAsync(context.Item, v))" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    private List<GodownDto> _godowns = [];
+    private string _newName = "";
+    private string _newPlace = "";
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync() =>
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName))
+            return;
+        try
+        {
+            await Api.PostAsync("api/setups/godowns",
+                new GodownDto(0, _newName.Trim(), _newPlace, true));
+            _newName = "";
+            _newPlace = "";
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task UpdateAsync(GodownDto g)
+    {
+        try
+        {
+            await Api.PutAsync($"api/setups/godowns/{g.Id}", g);
+            Snackbar.Add("Saved.", Severity.Success);
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+            await ReloadAsync();
+        }
+    }
+
+    private async Task ToggleActiveAsync(GodownDto g, bool active)
+    {
+        await UpdateAsync(g with { IsActive = active });
+        await ReloadAsync();
+    }
+}

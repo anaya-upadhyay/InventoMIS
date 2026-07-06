@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>InventoMIS: what I would improve, and a postmortem of what I built</title>
+<style>
+  :root {
+    --teal: #156064;
+    --teal-dark: #0b3d40;
+    --ink: #1e2626;
+    --muted: #5a6a6a;
+    --paper: #fafcfc;
+    --line: #d8e2e2;
+    --amber: #b45309;
+    --red: #9f1d1d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.65;
+  }
+  header {
+    background: linear-gradient(135deg, var(--teal) 0%, var(--teal-dark) 100%);
+    color: #fff;
+    padding: 48px 24px 40px;
+  }
+  header .wrap, main { max-width: 860px; margin: 0 auto; }
+  header h1 {
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+    font-size: 1.9rem;
+    margin: 0 0 8px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  header p { margin: 0; opacity: 0.85; font-size: 1rem; }
+  main { padding: 40px 24px 80px; }
+  h2 {
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+    font-size: 1.35rem;
+    color: var(--teal-dark);
+    margin: 48px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--line);
+    font-weight: 600;
+  }
+  h3 {
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+    font-size: 1.05rem;
+    color: var(--ink);
+    margin: 28px 0 6px;
+    font-weight: 600;
+  }
+  p { margin: 0 0 14px; }
+  code {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 0.88em;
+    background: #eef3f3;
+    border-radius: 3px;
+    padding: 1px 5px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 18px 0 24px;
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+    font-size: 0.92rem;
+  }
+  th {
+    background: var(--teal);
+    color: #fff;
+    text-align: left;
+    padding: 8px 10px;
+    font-weight: 600;
+  }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:nth-child(even) td { background: #f1f6f6; }
+  .prio {
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+    font-weight: 700;
+    font-size: 0.8rem;
+    padding: 1px 8px;
+    border-radius: 10px;
+    white-space: nowrap;
+  }
+  .p0 { background: #fde8e8; color: var(--red); }
+  .p1 { background: #fef3e2; color: var(--amber); }
+  .p2 { background: #e5f0f0; color: var(--teal-dark); }
+  .aside {
+    border-left: 4px solid var(--teal);
+    background: #eef4f4;
+    padding: 12px 16px;
+    margin: 18px 0;
+    font-size: 0.95rem;
+  }
+  ol.roadmap { padding-left: 0; list-style: none; counter-reset: item; }
+  ol.roadmap > li {
+    margin: 0 0 18px;
+    padding: 14px 16px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  ol.roadmap .head {
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+    font-weight: 600;
+    margin-bottom: 4px;
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+  }
+  footer {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 0 24px 48px;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+  }
+  @media print {
+    header { background: var(--teal); }
+    ol.roadmap > li { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>InventoMIS: what I would improve, and a postmortem of what I built</h1>
+    <p>Written after delivering Phases 0 through 3 of the InventoryMIS rewrite. 2026-07-05.</p>
+  </div>
+</header>
+<main>
+
+<p>The rewrite is delivered: legacy analysis, the five-project .NET 10 solution, all four
+module groups, the migration tool proven against the real production dump, and a
+self-contained distribution folder. 64 tests pass. This document is the part that usually
+gets skipped: an honest look at what I got wrong along the way, which of my design decisions
+I would defend, which I would not, and what I would build next if this app is going into
+daily use.</p>
+
+<h2>What held up</h2>
+
+<p>Three habits earned their keep, and I want to name them before the criticism, because the
+rest of this document is criticism.</p>
+
+<p>The legacy-analysis contract was worth every hour. Writing down all fourteen ambiguities
+with a chosen interpretation (sales returns restock, medical mode is out of scope, items merge
+across godowns) meant that months of later decisions had something to point at. When the
+migration produced 72 unbalanced vouchers, the answer to "is that a bug?" was already in the
+document: legacy checked balance client-side over floats and never checked opening entries at
+all, so we migrate them 1:1 and flag them.</p>
+
+<p>Testing the migration against the real dump, not a fixture, was the single most valuable
+hour of the project. One run against <code>inventory_subh_sep_23.sql</code> surfaced a
+duplicated primary key, six negative stock positions, MySQL zero-dates, and those 72
+unbalanced vouchers. No synthetic test data would have contained any of that.</p>
+
+<p>Verifying the published binaries instead of trusting the dev build cost twenty minutes and
+closed off an entire category of "works from Visual Studio" failures. The launcher's
+working-directory trick (each host must start in its own folder or the shared
+<code>data</code> path resolves wrong) only got exercised because I ran the actual exes.</p>
+
+<h2>Defects I shipped</h2>
+
+<p>Five bugs made it out of my hands during the project. Each one is more interesting for how
+it escaped than for what it was.</p>
+
+<table>
+  <tr><th>Defect</th><th>How it escaped</th><th>How it was caught</th></tr>
+  <tr>
+    <td>The entire navigation menu was dead. Render mode was set per page, so the layout
+        (drawer, nav groups) rendered as static HTML with no event handlers.</td>
+    <td>Every verification up to that point was curl against the API or a fetch of raw HTML.
+        Nothing had ever clicked a button.</td>
+    <td>User report. The worst possible way.</td>
+  </tr>
+  <tr>
+    <td>Password-change form returned a 500. The POST endpoint shared its URL with the Razor
+        page route, which is an ambiguous match because component pages also accept POST.</td>
+    <td>The login flow dodges this exact trap (page at <code>/login</code>, endpoint at
+        <code>/account/login</code>), but nothing recorded <em>why</em> those paths differ, so
+        I did not repeat the pattern.</td>
+    <td>My own end-to-end test of the flow, which I only ran because of the navigation
+        incident.</td>
+  </tr>
+  <tr>
+    <td>Nine .razor files corrupted at once: em dashes became mojibake and a mangled escape
+        inserted a literal "n" into the markup.</td>
+    <td>I bulk-edited UTF-8 source with a PowerShell 5.1 one-liner. Its default encoding reads
+        UTF-8 as ANSI and writes something else back.</td>
+    <td>The file diffs came back to me immediately; repaired with byte-exact sed before
+        anything was built.</td>
+  </tr>
+  <tr>
+    <td>First migration run crashed on a unique constraint: the legacy dump contains voucher
+        id <code>O10</code> twice, despite that column being the primary key.</td>
+    <td>I assumed the legacy schema's constraints held in the legacy data. They did not.</td>
+    <td>The run against the real dump. The fix keeps the first copy and skips duplicates,
+        because detail lines are keyed by voucher id and a second master would double-post
+        them.</td>
+  </tr>
+  <tr>
+    <td>Voucher list endpoint returned 500 instead of 400 when a required query parameter was
+        missing.</td>
+    <td>A required primitive parameter on a minimal API throws inside the pipeline, and the
+        exception middleware turned it into a 500.</td>
+    <td>My own test script built a malformed URL by accident. Accidental fuzzing, but it
+        counts.</td>
+  </tr>
+</table>
+
+<p>The pattern across all five: every defect lived in a layer that nothing was testing. The
+domain services have 64 tests and shipped zero bugs. The HTTP layer, the browser layer, the
+file-encoding layer, and the legacy data all had no automated coverage, and that is exactly
+where everything broke. After the navigation incident I started driving a real browser for
+every UI change, and the two features built after that change (forced password change,
+payment allocation) each had their remaining bugs caught by me instead of by the user. The
+lesson is not subtle: verify at the layer people touch.</p>
+
+<h2>Decisions I would revisit</h2>
+
+<h3>Two hosts was the brief, and I would push back on it now</h3>
+<p>The brief mandated a separate Web API and Blazor app, and I built it faithfully: shared
+SQLite file, shared data-protection key ring so the API can validate the Web host's cookie, a
+cookie-forwarding handler for server-to-server calls, and a launcher that starts two
+processes. For a multi-client future that architecture earns its cost. For one shop on one
+machine, it is ceremony. The tell is that the boundary is already leaky: the layout queries
+the database directly for the password-change flag, and the BS date service is injected
+straight into Web pages. Worse, every report and invoice download link works only because
+cookies are host-scoped rather than port-scoped, an accident of browser behavior that breaks
+the moment the hosts live on different machines. Merging into a single host would remove the
+cookie handshake, halve the launcher, and cut roughly 120 MB from the 358 MB publish folder,
+while keeping the API routes for whatever integrates later.</p>
+
+<h3>Purchases post straight to expense, so the P&amp;L lies until year-end</h3>
+<p>This one I knowingly carried over from legacy. A purchase posts Dr Purchases / Cr Supplier,
+which means inventory sitting on the shelf is counted as an expense the day it arrives. The
+trial balance balances, but the profit figure is only honest after a manual closing-stock
+adjustment. The irony is that the new stock ledger already knows quantities and unit costs,
+so the closing-stock journal could be computed and posted automatically when a fiscal book
+closes. Of the accounting gaps, this is the one I would fix first. I would choose periodic
+inventory over full perpetual COGS: it matches how bookkeepers in this market already work,
+and it needs no changes to the sales path.</p>
+
+<h3>There is no way to fix a mistake</h3>
+<p>I made postings immutable, with reversal as the correction mechanism, and I still think
+that is right; legacy's delete-and-reinsert left no trail at all. But the reversal service
+has no button in the UI, and trading documents have nothing: a mis-keyed sales invoice can
+only be undone with a sales return, and a mis-keyed purchase cannot be undone at all. People
+mis-key invoices weekly. A void workflow that posts the reversal voucher and the stock
+counter-movements, and stamps the document as voided, is the largest functional hole in the
+app today.</p>
+
+<h3>The stock ledger recomputes balances on every posting</h3>
+<p>Replacing legacy's compute-on-read stock with a movement ledger fixed the worst flaw in
+the old system, and the design of one signed movement per document line is sound. The
+implementation has two weaknesses. Balance checks run a SUM over all movements for the
+dimension, which is fine at shop volume but degrades after years of rows. And the
+negative-stock guard is check-then-insert, which only works because SQLite has a single
+writer; under PostgreSQL two concurrent sales could both pass the check. A maintained balance
+row per item, variant, and godown, updated inside the same transaction with a concurrency
+token, fixes both at once. The same criticism applies to document numbering: read-increment-
+save serializes on SQLite and collides on PostgreSQL. The project constraint said "keep the
+switch to PostgreSQL trivial," and the schema honors that, but these two access patterns do
+not. Yet.</p>
+
+<h3>BS dates are readable but not writable</h3>
+<p>Every entry page now shows the Bikram Sambat equivalent under its date picker, and the app
+bar shows today in both calendars. That is the easy half. Users who think in BS still have to
+enter dates in AD, whereas the legacy app had a BS calendar picker, clumsy as it was. The
+month tables for a proper BS picker are already seeded through 2090; nobody has built the
+input component. Half a feature.</p>
+
+<h3>Assorted smaller items I am not proud of</h3>
+<p>List endpoints cap at <code>Take(500)</code> with no paging, which survives a season of
+data and then silently truncates. The A4 invoice is handsome but most shoe shops print on
+80&nbsp;mm thermal paper, which QuestPDF can do and I did not. Payments can be allocated when
+posted but never re-allocated afterwards. Photo fields exist in the schema with no upload
+behind them. The dashboard says the foundation is up, which was charming in Phase 1 and is
+filler now. LAN deployments send the auth cookie over plain HTTP unless the operator reads
+the README and sets up a reverse proxy; nothing in the software itself insists.</p>
+
+<div class="aside">
+The most embarrassing item is not in the code. The project has no git repository. Every
+verification in this document was run by hand at a milestone, not by a machine on every
+change, and there is no history to bisect when something regresses. For a codebase this size
+that is not a style complaint, it is operational risk.
+</div>
+
+<h2>What I would build next, in order</h2>
+
+<ol class="roadmap">
+  <li>
+    <div class="head"><span class="prio p0">P0</span> Version control and CI</div>
+    <code>git init</code>, an initial commit, and a pipeline that builds, runs the 64 tests,
+    and produces the publish folder on every push. Everything else on this list gets safer
+    the moment this exists.
+  </li>
+  <li>
+    <div class="head"><span class="prio p0">P0</span> Void and amend for trading documents</div>
+    Reversal voucher plus stock counter-movements plus a voided status, exposed in the UI for
+    sales, purchases, and manual journal vouchers. This is the first thing a real user will
+    ask for, probably in week one.
+  </li>
+  <li>
+    <div class="head"><span class="prio p0">P0</span> Closing stock in the P&amp;L</div>
+    Automate the closing-stock journal from the stock ledger's quantities and costs when a
+    fiscal book closes, so the profit figure means something without a manual adjustment.
+  </li>
+  <li>
+    <div class="head"><span class="prio p0">P0</span> Tests where the bugs actually were</div>
+    WebApplicationFactory integration tests over the API (auth policies, validation wiring,
+    the 400-not-500 class of bug) and a small Playwright suite that logs in, posts a sale,
+    checks the stock list, and opens a statement. Ten browser tests would have caught both
+    shipped UI bugs.
+  </li>
+  <li>
+    <div class="head"><span class="prio p1">P1</span> Merge the hosts</div>
+    One process serving both the UI and the API routes. Simpler launcher, no cookie
+    forwarding, no host-scoped-cookie assumption in download links, and a publish folder
+    around a third smaller.
+  </li>
+  <li>
+    <div class="head"><span class="prio p1">P1</span> Balance table and atomic numbering</div>
+    The maintained stock-balance row and an atomic increment for document sequences. This is
+    the real remaining work behind "switching to PostgreSQL is trivial."
+  </li>
+  <li>
+    <div class="head"><span class="prio p1">P1</span> A BS date picker and a thermal receipt</div>
+    The two features legacy users will miss most. The calendar data for the picker is already
+    in the database; the receipt is a second QuestPDF layout at 80&nbsp;mm width.
+  </li>
+  <li>
+    <div class="head"><span class="prio p1">P1</span> Paging and search</div>
+    Server-side paging on every list that currently truncates at 500 rows, and one search box
+    that finds an invoice, customer, or item by number or name.
+  </li>
+  <li>
+    <div class="head"><span class="prio p2">P2</span> The rest</div>
+    Dashboard numbers that matter to a shopkeeper at 8 a.m. (yesterday's sales, receivables,
+    items near zero stock), photo upload for items and customers, payment re-allocation from
+    history, a backup button in the UI, and Nepali localization of the interface itself.
+  </li>
+</ol>
+
+<h2>Process changes, kept and owed</h2>
+
+<p>Two changes are already in effect. UI work gets verified in a real browser before it is
+called done; that rule came out of the navigation incident and immediately paid for itself
+twice. And framework quirks that force a non-obvious choice get a comment at the site saying
+why, because the ambiguous-route bug was a lesson I had already learned once and failed to
+write down.</p>
+
+<p>Two are still owed. Verification needs to move from my hands into a pipeline, which is the
+CI item above. And bulk edits to source files go through proper tooling from now on; the
+PowerShell encoding incident was cheap this time only because the damage was caught within
+minutes.</p>
+
+<p>The honest summary: the parts of this project that were treated as production concerns
+from day one (the domain rules, the money math, the migration) shipped clean, and the parts
+that were treated as scaffolding (the HTTP surface, the browser, the process around the code)
+are where all five defects lived. The roadmap above is mostly a plan to stop treating them as
+scaffolding.</p>
+
+</main>
+<footer>
+  InventoMIS engineering notes &middot; companion documents: legacy-analysis.md, progress.md,
+  migration.md, deployment.md &middot; generated 2026-07-05
+</footer>
+</body>
+</html>

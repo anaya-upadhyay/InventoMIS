@@ -1,0 +1,263 @@
+﻿@page "/purchases/invoices"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Purchases — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Purchases</MudText>
+
+<MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4">
+    <MudTabPanel Text="New Purchase" Icon="@Icons.Material.Filled.AddShoppingCart">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="4">
+                <MudAutocomplete T="SupplierDto" @bind-Value="_supplier" Label="Supplier"
+                                 SearchFunc="SearchSuppliersAsync"
+                                 ToStringFunc="@(s => s?.CompanyName ?? "")"
+                                 Clearable="true" MinCharacters="0" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudSelect T="int?" @bind-Value="_godownId" Label="Godown">
+                    @foreach (var g in _godowns)
+                    {
+                        <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudDatePicker @bind-Date="_invoiceDate" Label="Date" />
+                <BsDate Date="_invoiceDate" />
+            </MudItem>
+        </MudGrid>
+
+        <MudDivider Class="my-3" />
+        <MudGrid Spacing="2" Class="align-end">
+            <MudItem xs="12" md="3">
+                <MudAutocomplete T="ItemDto" @bind-Value="_lineItem" Label="Item"
+                                 SearchFunc="SearchItemsAsync"
+                                 ToStringFunc="@(i => i is null ? "" : $"{i.Code} — {i.Name}")"
+                                 Clearable="true" MinCharacters="0" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudSelect T="int?" @bind-Value="_lineVariantId" Label="Color/Variant" Clearable="true">
+                    @foreach (var v in _lineItem?.Variants.Where(v => v.IsActive) ?? [])
+                    {
+                        <MudSelectItem T="int?" Value="@v.Id">@v.ColorName</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField @bind-Value="_lineCartons" Label="Cartons" Min="0" />
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField @bind-Value="_lineUnitsPerCarton" Label="Per carton" Min="0" />
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField @bind-Value="_lineQty" Label="Total qty" Min="0.01m" />
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField @bind-Value="_lineCost" Label="Cost" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField @bind-Value="_lineSell" Label="Sell" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="4" md="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddLine"
+                           StartIcon="@Icons.Material.Filled.Add">Add line</MudButton>
+            </MudItem>
+        </MudGrid>
+
+        <MudTable Items="_lines" Dense="true" Class="mt-3">
+            <HeaderContent>
+                <MudTh>Item</MudTh><MudTh>Variant</MudTh><MudTh>Cartons</MudTh><MudTh>Qty</MudTh>
+                <MudTh>Cost</MudTh><MudTh Style="text-align:right">Total</MudTh><MudTh />
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.ItemLabel</MudTd>
+                <MudTd>@context.VariantLabel</MudTd>
+                <MudTd>@context.Request.CartonCount</MudTd>
+                <MudTd>@context.Request.Quantity</MudTd>
+                <MudTd>@context.Request.CostPrice.ToString("N2")</MudTd>
+                <MudTd Style="text-align:right">@context.LineTotal.ToString("N2")</MudTd>
+                <MudTd>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                   OnClick="@(() => _lines.Remove(context))" />
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        <MudGrid Spacing="2" Class="mt-3">
+            <MudItem xs="6" md="2">
+                <MudNumericField @bind-Value="_billDiscount" Label="Bill discount" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField @bind-Value="_paidAmount" Label="Paid now" Min="0" Format="N2" />
+            </MudItem>
+            @if (_paidAmount > 0)
+            {
+                <MudItem xs="6" md="2">
+                    <MudSelect T="string" @bind-Value="_paymentMethod" Label="Method">
+                        <MudSelectItem T="string" Value="@("Cash")">Cash</MudSelectItem>
+                        <MudSelectItem T="string" Value="@("Cheque")">Cheque</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                @if (_paymentMethod == "Cheque")
+                {
+                    <MudItem xs="6" md="2">
+                        <MudSelect T="int?" @bind-Value="_bankId" Label="Bank">
+                            @foreach (var b in _banks)
+                            {
+                                <MudSelectItem T="int?" Value="@b.Id">@b.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="6" md="2">
+                        <MudTextField @bind-Value="_chequeNo" Label="Cheque No" />
+                    </MudItem>
+                }
+            }
+            <MudItem xs="12" md="2" Class="d-flex align-center">
+                <MudText Typo="Typo.subtitle1" Color="Color.Primary">
+                    Grand: @GrandTotal.ToString("N2")
+                </MudText>
+            </MudItem>
+        </MudGrid>
+
+        <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                       StartIcon="@Icons.Material.Filled.ShoppingCart" OnClick="SaveAsync">
+                Save Purchase
+            </MudButton>
+        </MudStack>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Purchase List" Icon="@Icons.Material.Filled.ListAlt">
+        <MudDataGrid T="PurchaseSummaryDto" Items="_purchaseList" Dense="true" Hover="true">
+            <Columns>
+                <PropertyColumn Property="x => x.DocumentNumber" Title="Document" />
+                <PropertyColumn Property="x => x.InvoiceDate" Title="Date" Format="yyyy-MM-dd" />
+                <PropertyColumn Property="x => x.SupplierName" Title="Supplier" />
+                <PropertyColumn Property="x => x.GrandTotal" Title="Total" Format="N2" />
+                <PropertyColumn Property="x => x.PaidAmount" Title="Paid" Format="N2" />
+                <PropertyColumn Property="x => x.VoucherNumber" Title="Voucher" />
+            </Columns>
+        </MudDataGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private sealed record LineRow(
+        PurchaseLineRequest Request, string ItemLabel, string? VariantLabel, decimal LineTotal);
+
+    private List<GodownDto> _godowns = [];
+    private List<BankDto> _banks = [];
+    private List<PurchaseSummaryDto> _purchaseList = [];
+    private readonly List<LineRow> _lines = [];
+
+    private SupplierDto? _supplier;
+    private int? _godownId;
+    private DateTime? _invoiceDate = DateTime.Today;
+    private decimal _billDiscount;
+    private decimal _paidAmount;
+    private string _paymentMethod = "Cash";
+    private int? _bankId;
+    private string? _chequeNo;
+
+    private ItemDto? _lineItem;
+    private int? _lineVariantId;
+    private int _lineCartons;
+    private int _lineUnitsPerCarton;
+    private decimal _lineQty;
+    private decimal _lineCost;
+    private decimal _lineSell;
+
+    private decimal GrandTotal => Math.Round(_lines.Sum(l => l.LineTotal) - _billDiscount, 2);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+        _godownId = _godowns.FirstOrDefault(g => g.IsActive)?.Id;
+        _banks = await Api.GetListAsync<BankDto>("api/setups/banks");
+        _purchaseList = await Api.GetListAsync<PurchaseSummaryDto>("api/purchases/");
+    }
+
+    private async Task<IEnumerable<SupplierDto>> SearchSuppliersAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/suppliers/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<SupplierDto>(url, ct);
+    }
+
+    private async Task<IEnumerable<ItemDto>> SearchItemsAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/items/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<ItemDto>(url, ct);
+    }
+
+    private void AddLine()
+    {
+        // Shoe-mode convenience: cartons Ã— units-per-carton fills the total quantity (A-2).
+        if (_lineQty <= 0 && _lineCartons > 0 && _lineUnitsPerCarton > 0)
+            _lineQty = _lineCartons * _lineUnitsPerCarton;
+        if (_lineItem is null || _lineQty <= 0)
+        {
+            Snackbar.Add("Pick an item and quantity.", Severity.Warning);
+            return;
+        }
+        if (_lineCost <= 0)
+            _lineCost = _lineItem.DefaultCostPrice;
+        if (_lineSell <= 0)
+            _lineSell = _lineItem.DefaultSellingPrice;
+
+        var request = new PurchaseLineRequest(
+            _lineItem.Id, _lineVariantId, _lineQty,
+            _lineCartons > 0 ? _lineCartons : null,
+            _lineUnitsPerCarton > 0 ? _lineUnitsPerCarton : null,
+            _lineCost, _lineSell, 0, 0, 0);
+        var total = Math.Round(_lineCost * _lineQty, 2);
+        var variantName = _lineItem.Variants.FirstOrDefault(v => v.Id == _lineVariantId)?.ColorName;
+        _lines.Add(new LineRow(request, $"{_lineItem.Code} — {_lineItem.Name}", variantName, total));
+
+        _lineItem = null;
+        _lineVariantId = null;
+        _lineCartons = 0;
+        _lineUnitsPerCarton = 0;
+        _lineQty = 0;
+        _lineCost = 0;
+        _lineSell = 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_supplier is null || _godownId is null || _invoiceDate is null || _lines.Count == 0)
+        {
+            Snackbar.Add("Supplier, godown, date and at least one line are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            var response = await Api.PostAsync<CreatePurchaseRequest, SaveResponse>("api/purchases/",
+                new CreatePurchaseRequest(
+                    _invoiceDate.Value, _supplier.Id, _godownId.Value, _billDiscount,
+                    _lines.Select(l => l.Request).ToList(),
+                    _paidAmount > 0 ? _paidAmount : null,
+                    _paidAmount > 0 ? _paymentMethod : null,
+                    _bankId, _chequeNo));
+            Snackbar.Add($"Purchase {response?.DocumentNumber} saved.", Severity.Success);
+            _lines.Clear();
+            _supplier = null;
+            _billDiscount = _paidAmount = 0;
+            _purchaseList = await Api.GetListAsync<PurchaseSummaryDto>("api/purchases/");
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private sealed record SaveResponse(int Id, string DocumentNumber, decimal GrandTotal);
+}

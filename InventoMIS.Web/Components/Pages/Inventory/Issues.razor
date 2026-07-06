@@ -1,0 +1,145 @@
+﻿@page "/inventory/issues"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Stock Issues — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Stock Issues</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 900px;">
+    <MudGrid Spacing="2">
+        <MudItem xs="6" md="3">
+            <MudSelect T="int?" @bind-Value="_godownId" Label="Godown">
+                @foreach (var g in _godowns)
+                {
+                    <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <MudDatePicker @bind-Date="_issueDate" Label="Date" />
+                <BsDate Date="_issueDate" />
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <MudSelect T="int?" @bind-Value="_employeeId" Label="Issued to (employee)" Clearable="true">
+                @foreach (var e in _employees)
+                {
+                    <MudSelectItem T="int?" Value="@e.Id">@e.FirstName @e.LastName</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <MudTextField @bind-Value="_purpose" Label="Purpose" />
+        </MudItem>
+    </MudGrid>
+
+    <MudGrid Spacing="2" Class="align-end mt-1">
+        <MudItem xs="12" md="5">
+            <MudAutocomplete T="ItemDto" @bind-Value="_lineItem" Label="Item"
+                             SearchFunc="SearchItemsAsync"
+                             ToStringFunc="@(i => i is null ? "" : $"{i.Code} — {i.Name}")"
+                             Clearable="true" MinCharacters="0" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudSelect T="int?" @bind-Value="_lineVariantId" Label="Variant" Clearable="true">
+                @foreach (var v in _lineItem?.Variants.Where(v => v.IsActive) ?? [])
+                {
+                    <MudSelectItem T="int?" Value="@v.Id">@v.ColorName</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="3" md="2">
+            <MudNumericField @bind-Value="_lineQty" Label="Qty" Min="0.01m" />
+        </MudItem>
+        <MudItem xs="3" md="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddLine"
+                       StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+        </MudItem>
+    </MudGrid>
+
+    <MudTable Items="_lines" Dense="true" Class="mt-3">
+        <HeaderContent><MudTh>Item</MudTh><MudTh>Variant</MudTh><MudTh>Qty</MudTh><MudTh /></HeaderContent>
+        <RowTemplate>
+            <MudTd>@context.Label</MudTd>
+            <MudTd>@context.VariantLabel</MudTd>
+            <MudTd>@context.Request.Quantity</MudTd>
+            <MudTd>
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                               OnClick="@(() => _lines.Remove(context))" />
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+
+    <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">
+            Post Issue
+        </MudButton>
+    </MudStack>
+</MudPaper>
+
+@code {
+    private sealed record LineRow(IssueLineRequest Request, string Label, string? VariantLabel);
+
+    private List<GodownDto> _godowns = [];
+    private List<EmployeeDto> _employees = [];
+    private int? _godownId;
+    private DateTime? _issueDate = DateTime.Today;
+    private int? _employeeId;
+    private string? _purpose;
+    private ItemDto? _lineItem;
+    private int? _lineVariantId;
+    private decimal _lineQty = 1;
+    private readonly List<LineRow> _lines = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+        _godownId = _godowns.FirstOrDefault(g => g.IsActive)?.Id;
+        _employees = await Api.GetListAsync<EmployeeDto>("api/setups/employees/");
+    }
+
+    private async Task<IEnumerable<ItemDto>> SearchItemsAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/items/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<ItemDto>(url, ct);
+    }
+
+    private void AddLine()
+    {
+        if (_lineItem is null || _lineQty <= 0)
+            return;
+        var variantName = _lineItem.Variants.FirstOrDefault(v => v.Id == _lineVariantId)?.ColorName;
+        _lines.Add(new LineRow(
+            new IssueLineRequest(_lineItem.Id, _lineVariantId, _lineQty),
+            $"{_lineItem.Code} — {_lineItem.Name}", variantName));
+        _lineItem = null;
+        _lineVariantId = null;
+        _lineQty = 1;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_godownId is null || _issueDate is null || _lines.Count == 0)
+        {
+            Snackbar.Add("Godown, date and at least one line are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            await Api.PostAsync("api/inventory/issues", new CreateIssueRequest(
+                _issueDate.Value, _godownId.Value, _employeeId, _purpose,
+                _lines.Select(l => l.Request).ToList()));
+            Snackbar.Add("Issue posted — stock reduced.", Severity.Success);
+            _lines.Clear();
+            _purpose = null;
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}

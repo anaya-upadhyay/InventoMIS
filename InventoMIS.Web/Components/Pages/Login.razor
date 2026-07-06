@@ -1,0 +1,61 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@layout EmptyLayout
+
+<PageTitle>Sign in — InventoMIS</PageTitle>
+
+<MudThemeProvider Theme="InventoMIS.Web.Theme.InventoTheme.Default" />
+
+<div class="login-wrapper">
+    <MudPaper Elevation="4" Class="pa-8" Style="width: 380px;">
+        <MudText Typo="Typo.h5" Align="Align.Center" Color="Color.Primary" Class="mb-1">
+            InventoMIS
+        </MudText>
+        <MudText Typo="Typo.body2" Align="Align.Center" Class="mb-6 mud-text-secondary">
+            Inventory &amp; Accounting MIS
+        </MudText>
+
+        @if (Error == "invalid")
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">
+                Invalid username or password.
+            </MudAlert>
+        }
+        else if (Error == "locked")
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                Account locked after too many attempts. Try again later.
+            </MudAlert>
+        }
+
+        @* Static SSR form: sign-in must run in an HTTP request so the auth cookie can be set. *@
+        <form method="post" action="account/login">
+            <AntiforgeryToken />
+            <input type="hidden" name="returnUrl" value="@(ReturnUrl ?? "/")" />
+            <div class="mud-input-control mud-input-control-margin-normal" style="margin-bottom: 12px;">
+                <label class="login-label" for="username">Username</label>
+                <input class="login-input" id="username" name="username" autocomplete="username" required autofocus />
+            </div>
+            <div class="mud-input-control mud-input-control-margin-normal" style="margin-bottom: 12px;">
+                <label class="login-label" for="password">Password</label>
+                <input class="login-input" id="password" name="password" type="password"
+                       autocomplete="current-password" required />
+            </div>
+            <label class="login-remember">
+                <input type="checkbox" name="remember" /> Remember me
+            </label>
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
+                       FullWidth="true" Class="mt-4">
+                Sign in
+            </MudButton>
+        </form>
+    </MudPaper>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+}

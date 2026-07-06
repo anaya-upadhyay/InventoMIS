@@ -1,0 +1,175 @@
+﻿@page "/accounts/journal"
+@page "/accounts/opening-balances"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@using InventoMIS.Core.Contracts
+
+<PageTitle>@Title — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">@Title</MudText>
+
+<MudPaper Class="pa-4">
+    <MudGrid Spacing="2">
+        @if (!IsOpeningBalance)
+        {
+            <MudItem xs="6" md="2">
+                <MudSelect T="string" @bind-Value="_voucherType" Label="Voucher type">
+                    <MudSelectItem T="string" Value="@("Journal")">Journal</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Payment")">Payment</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Receipt")">Receipt</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+        }
+        <MudItem xs="6" md="2">
+            <MudDatePicker @bind-Date="_voucherDate" Label="Date" />
+                <BsDate Date="_voucherDate" />
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudTextField @bind-Value="_narration" Label="Narration" />
+        </MudItem>
+    </MudGrid>
+
+    <MudDivider Class="my-3" />
+
+    <MudGrid Spacing="2" Class="align-end">
+        <MudItem xs="12" md="4">
+            <MudAutocomplete T="AccountLookupDto" @bind-Value="_lineAccount" Label="Account"
+                             SearchFunc="SearchAccountsAsync"
+                             ToStringFunc="@(a => a is null ? "" : $"{a.Code} — {a.Name}")"
+                             Clearable="true" MinCharacters="0" />
+        </MudItem>
+        <MudItem xs="4" md="2">
+            <MudNumericField @bind-Value="_lineDebit" Label="Debit" Min="0" Format="N2" />
+        </MudItem>
+        <MudItem xs="4" md="2">
+            <MudNumericField @bind-Value="_lineCredit" Label="Credit" Min="0" Format="N2" />
+        </MudItem>
+        <MudItem xs="8" md="2">
+            <MudTextField @bind-Value="_lineParticulars" Label="Particulars" />
+        </MudItem>
+        <MudItem xs="4" md="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddLine"
+                       StartIcon="@Icons.Material.Filled.Add">Add line</MudButton>
+        </MudItem>
+    </MudGrid>
+
+    <MudTable Items="_lines" Dense="true" Class="mt-3">
+        <HeaderContent>
+            <MudTh>Account</MudTh><MudTh>Particulars</MudTh>
+            <MudTh Style="text-align:right">Debit</MudTh>
+            <MudTh Style="text-align:right">Credit</MudTh><MudTh />
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>@context.AccountLabel</MudTd>
+            <MudTd>@context.Request.Particulars</MudTd>
+            <MudTd Style="text-align:right">@context.Request.Debit.ToString("N2")</MudTd>
+            <MudTd Style="text-align:right">@context.Request.Credit.ToString("N2")</MudTd>
+            <MudTd>
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                               OnClick="@(() => _lines.Remove(context))" />
+            </MudTd>
+        </RowTemplate>
+        <FooterContent>
+            <MudTd colspan="2"><b>Totals</b></MudTd>
+            <MudTd Style="text-align:right"><b>@TotalDebit.ToString("N2")</b></MudTd>
+            <MudTd Style="text-align:right"><b>@TotalCredit.ToString("N2")</b></MudTd>
+            <MudTd />
+        </FooterContent>
+    </MudTable>
+
+    @if (_lines.Count > 0 && TotalDebit != TotalCredit)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+            Debit and credit differ by @Math.Abs(TotalDebit - TotalCredit).ToString("N2") —
+            the voucher cannot be saved until they match.
+        </MudAlert>
+    }
+
+    <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                   Disabled="@(_lines.Count < 2 || TotalDebit != TotalCredit)"
+                   StartIcon="@Icons.Material.Filled.Save" OnClick="SaveAsync">
+            Post Voucher
+        </MudButton>
+    </MudStack>
+</MudPaper>
+
+@code {
+    private sealed record LineRow(JournalLineRequest Request, string AccountLabel);
+
+    private bool IsOpeningBalance =>
+        Navigation.Uri.Contains("/opening-balances", StringComparison.OrdinalIgnoreCase);
+    private string Title => IsOpeningBalance ? "Opening Balances" : "Journal Entry";
+
+    private string _voucherType = "Journal";
+    private DateTime? _voucherDate = DateTime.Today;
+    private string? _narration;
+    private AccountLookupDto? _lineAccount;
+    private decimal _lineDebit;
+    private decimal _lineCredit;
+    private string? _lineParticulars;
+    private readonly List<LineRow> _lines = [];
+    private List<AccountLookupDto> _accounts = [];
+
+    private decimal TotalDebit => _lines.Sum(l => l.Request.Debit);
+    private decimal TotalCredit => _lines.Sum(l => l.Request.Credit);
+
+    protected override async Task OnInitializedAsync() =>
+        _accounts = await Api.GetListAsync<AccountLookupDto>(
+            "api/accounting/accounts?postableOnly=true");
+
+    private Task<IEnumerable<AccountLookupDto>> SearchAccountsAsync(string? value, CancellationToken ct)
+    {
+        var result = string.IsNullOrWhiteSpace(value)
+            ? _accounts
+            : _accounts.Where(a =>
+                a.Name.Contains(value, StringComparison.OrdinalIgnoreCase)
+                || a.Code.StartsWith(value, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(result.AsEnumerable());
+    }
+
+    private void AddLine()
+    {
+        if (_lineAccount is null || (_lineDebit <= 0 && _lineCredit <= 0))
+        {
+            Snackbar.Add("Pick an account and a debit or credit amount.", Severity.Warning);
+            return;
+        }
+        if (_lineDebit > 0 && _lineCredit > 0)
+        {
+            Snackbar.Add("A line may be debit or credit, not both.", Severity.Warning);
+            return;
+        }
+        _lines.Add(new LineRow(
+            new JournalLineRequest(_lineAccount.Id, _lineDebit, _lineCredit, _lineParticulars),
+            $"{_lineAccount.Code} — {_lineAccount.Name}"));
+        _lineAccount = null;
+        _lineDebit = _lineCredit = 0;
+        _lineParticulars = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_voucherDate is null)
+            return;
+        try
+        {
+            var response = await Api.PostAsync<CreateJournalVoucherRequest, SaveResponse>(
+                "api/accounting/vouchers", new CreateJournalVoucherRequest(
+                    IsOpeningBalance ? "OpeningBalance" : _voucherType,
+                    _voucherDate.Value, _narration,
+                    _lines.Select(l => l.Request).ToList()));
+            Snackbar.Add($"Voucher {response?.VoucherNumber} posted.", Severity.Success);
+            _lines.Clear();
+            _narration = null;
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private sealed record SaveResponse(int Id, string VoucherNumber);
+}

@@ -1,0 +1,283 @@
+﻿@page "/sales/invoices"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@inject IConfiguration Configuration
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Sales — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Sales / Billing</MudText>
+
+<MudTabs Elevation="1" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4">
+    <MudTabPanel Text="New Sale" Icon="@Icons.Material.Filled.AddShoppingCart">
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="4">
+                <MudAutocomplete T="CustomerDto" @bind-Value="_customer" Label="Customer"
+                                 SearchFunc="SearchCustomersAsync"
+                                 ToStringFunc="@(c => c?.CompanyName ?? "")"
+                                 Clearable="true" MinCharacters="0" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudSelect T="int?" @bind-Value="_godownId" Label="Godown">
+                    @foreach (var g in _godowns)
+                    {
+                        <MudSelectItem T="int?" Value="@g.Id">@g.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudDatePicker @bind-Date="_invoiceDate" Label="Date" />
+                <BsDate Date="_invoiceDate" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudTextField @bind-Value="_receiptNo" Label="Receipt No (optional)" />
+            </MudItem>
+        </MudGrid>
+
+        <MudDivider Class="my-3" />
+        <MudGrid Spacing="2" Class="align-end">
+            <MudItem xs="12" md="3">
+                <MudAutocomplete T="ItemDto" @bind-Value="_lineItem" Label="Item"
+                                 SearchFunc="SearchItemsAsync"
+                                 ToStringFunc="@(i => i is null ? "" : $"{i.Code} — {i.Name}")"
+                                 Clearable="true" MinCharacters="0" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudSelect T="int?" @bind-Value="_lineVariantId" Label="Color/Variant" Clearable="true">
+                    @foreach (var v in _lineItem?.Variants.Where(v => v.IsActive) ?? [])
+                    {
+                        <MudSelectItem T="int?" Value="@v.Id">@v.ColorName</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField @bind-Value="_lineQty" Label="Qty" Min="0.01m" />
+            </MudItem>
+            <MudItem xs="4" md="2">
+                <MudNumericField @bind-Value="_linePrice" Label="Unit price" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField @bind-Value="_lineDiscount" Label="Disc %" Min="0" Max="100" />
+            </MudItem>
+            <MudItem xs="4" md="1">
+                <MudNumericField @bind-Value="_lineTax" Label="Tax %" Min="0" Max="100" />
+            </MudItem>
+            <MudItem xs="4" md="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="AddLine"
+                           StartIcon="@Icons.Material.Filled.Add">Add line</MudButton>
+            </MudItem>
+        </MudGrid>
+
+        <MudTable Items="_lines" Dense="true" Class="mt-3">
+            <HeaderContent>
+                <MudTh>Item</MudTh><MudTh>Variant</MudTh><MudTh>Qty</MudTh>
+                <MudTh>Price</MudTh><MudTh>Disc %</MudTh><MudTh>Tax %</MudTh>
+                <MudTh Style="text-align:right">Total</MudTh><MudTh />
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd>@context.ItemLabel</MudTd>
+                <MudTd>@context.VariantLabel</MudTd>
+                <MudTd>@context.Request.Quantity</MudTd>
+                <MudTd>@context.Request.UnitPrice.ToString("N2")</MudTd>
+                <MudTd>@context.Request.DiscountPercent</MudTd>
+                <MudTd>@context.Request.TaxPercent</MudTd>
+                <MudTd Style="text-align:right">@context.LineTotal.ToString("N2")</MudTd>
+                <MudTd>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                   OnClick="@(() => _lines.Remove(context))" />
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+
+        <MudGrid Spacing="2" Class="mt-3">
+            <MudItem xs="6" md="2">
+                <MudNumericField @bind-Value="_billDiscount" Label="Bill discount" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField @bind-Value="_cashAmount" Label="Cash received" Min="0" Format="N2" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudNumericField @bind-Value="_chequeAmount" Label="Cheque amount" Min="0" Format="N2" />
+            </MudItem>
+            @if (_chequeAmount > 0)
+            {
+                <MudItem xs="6" md="2">
+                    <MudSelect T="int?" @bind-Value="_bankId" Label="Bank">
+                        @foreach (var b in _banks)
+                        {
+                            <MudSelectItem T="int?" Value="@b.Id">@b.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" md="2">
+                    <MudTextField @bind-Value="_chequeNo" Label="Cheque No" />
+                </MudItem>
+            }
+            <MudItem xs="12" md="2" Class="d-flex align-center">
+                <MudStack>
+                    <MudText Typo="Typo.subtitle2">Total: @Total.ToString("N2")</MudText>
+                    <MudText Typo="Typo.subtitle1" Color="Color.Primary">
+                        Grand: @GrandTotal.ToString("N2")
+                    </MudText>
+                    <MudText Typo="Typo.caption">
+                        Credit: @Math.Max(0, GrandTotal - _cashAmount - _chequeAmount).ToString("N2")
+                    </MudText>
+                </MudStack>
+            </MudItem>
+        </MudGrid>
+
+        <MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-3">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large"
+                       StartIcon="@Icons.Material.Filled.PointOfSale" OnClick="SaveAsync">
+                Save Sale
+            </MudButton>
+        </MudStack>
+    </MudTabPanel>
+
+    <MudTabPanel Text="Sales List" Icon="@Icons.Material.Filled.ReceiptLong">
+        <MudDataGrid T="SalesSummaryDto" Items="_salesList" Dense="true" Hover="true"
+                     SortMode="SortMode.Single">
+            <Columns>
+                <PropertyColumn Property="x => x.DocumentNumber" Title="Document" />
+                <PropertyColumn Property="x => x.ReceiptNo" Title="Receipt" />
+                <PropertyColumn Property="x => x.InvoiceDate" Title="Date" Format="yyyy-MM-dd" />
+                <PropertyColumn Property="x => x.CustomerName" Title="Customer" />
+                <PropertyColumn Property="x => x.GrandTotal" Title="Total" Format="N2" />
+                <PropertyColumn Property="x => x.PaidAmount" Title="Paid" Format="N2" />
+                <PropertyColumn Property="x => x.CreditAmount" Title="Credit" Format="N2" />
+                <PropertyColumn Property="x => x.VoucherNumber" Title="Voucher" />
+                <TemplateColumn CellClass="d-flex justify-end">
+                    <CellTemplate>
+                        <MudIconButton Icon="@Icons.Custom.FileFormats.FilePdf" Size="Size.Small"
+                                       Color="Color.Error" title="Print invoice (PDF)"
+                                       Href="@InvoicePdfUrl(context.Item.Id)" Target="_blank" />
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
+        </MudDataGrid>
+    </MudTabPanel>
+</MudTabs>
+
+@code {
+    private sealed record LineRow(
+        SalesLineRequest Request, string ItemLabel, string? VariantLabel, decimal LineTotal);
+
+    private List<GodownDto> _godowns = [];
+    private List<BankDto> _banks = [];
+    private List<SalesSummaryDto> _salesList = [];
+    private readonly List<LineRow> _lines = [];
+
+    private CustomerDto? _customer;
+    private int? _godownId;
+    private DateTime? _invoiceDate = DateTime.Today;
+    private string? _receiptNo;
+    private decimal _billDiscount;
+    private decimal _cashAmount;
+    private decimal _chequeAmount;
+    private int? _bankId;
+    private string? _chequeNo;
+
+    private ItemDto? _lineItem;
+    private int? _lineVariantId;
+    private decimal _lineQty = 1;
+    private decimal _linePrice;
+    private decimal _lineDiscount;
+    private decimal _lineTax;
+
+    private decimal Total => _lines.Sum(l => l.LineTotal);
+    private decimal GrandTotal => Math.Round(Total - _billDiscount, 2);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _godowns = await Api.GetListAsync<GodownDto>("api/setups/godowns");
+        _godownId = _godowns.FirstOrDefault(g => g.IsActive)?.Id;
+        _banks = await Api.GetListAsync<BankDto>("api/setups/banks");
+        _salesList = await Api.GetListAsync<SalesSummaryDto>("api/sales/");
+    }
+
+    private async Task<IEnumerable<CustomerDto>> SearchCustomersAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/customers/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<CustomerDto>(url, ct);
+    }
+
+    private async Task<IEnumerable<ItemDto>> SearchItemsAsync(string? value, CancellationToken ct)
+    {
+        var url = "api/setups/items/";
+        if (!string.IsNullOrWhiteSpace(value))
+            url += $"?search={Uri.EscapeDataString(value)}";
+        return await Api.GetListAsync<ItemDto>(url, ct);
+    }
+
+    private void AddLine()
+    {
+        if (_lineItem is null || _lineQty <= 0)
+        {
+            Snackbar.Add("Pick an item and quantity.", Severity.Warning);
+            return;
+        }
+        if (_linePrice <= 0)
+            _linePrice = _lineItem.DefaultSellingPrice;
+
+        var request = new SalesLineRequest(
+            _lineItem.Id, _lineVariantId, _lineQty, _linePrice, 0, _lineDiscount, _lineTax);
+        // Same math as the server (SalesInvoiceLine.ComputeLineTotal) for live display.
+        var total = Math.Round(_linePrice * _lineQty, 2);
+        total = Math.Round(total - total * _lineDiscount / 100m, 2);
+        total = Math.Round(total + total * _lineTax / 100m, 2);
+        var variantName = _lineItem.Variants.FirstOrDefault(v => v.Id == _lineVariantId)?.ColorName;
+        _lines.Add(new LineRow(request, $"{_lineItem.Code} — {_lineItem.Name}", variantName, total));
+
+        _lineItem = null;
+        _lineVariantId = null;
+        _lineQty = 1;
+        _linePrice = 0;
+        _lineDiscount = 0;
+        _lineTax = 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_customer is null || _godownId is null || _invoiceDate is null || _lines.Count == 0)
+        {
+            Snackbar.Add("Customer, godown, date and at least one line are required.", Severity.Warning);
+            return;
+        }
+        try
+        {
+            var response = await Api.PostAsync<CreateSalesRequest, SaveResponse>("api/sales/",
+                new CreateSalesRequest(
+                    _invoiceDate.Value, _customer.Id, _godownId.Value, _receiptNo, _billDiscount,
+                    _lines.Select(l => l.Request).ToList(),
+                    _cashAmount, _chequeAmount, _bankId, _chequeNo));
+            Snackbar.Add($"Sale {response?.DocumentNumber} saved.", Severity.Success);
+            if (!string.IsNullOrEmpty(response?.CreditWarning))
+                Snackbar.Add(response.CreditWarning, Severity.Warning);
+
+            _lines.Clear();
+            _customer = null;
+            _receiptNo = null;
+            _billDiscount = _cashAmount = _chequeAmount = 0;
+            _bankId = null;
+            _chequeNo = null;
+            _salesList = await Api.GetListAsync<SalesSummaryDto>("api/sales/");
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    // Direct API link, like the report exports — the auth cookie is host-scoped.
+    private string InvoicePdfUrl(int id)
+    {
+        var baseUrl = (Configuration["Api:BaseUrl"] ?? "http://localhost:5109/").TrimEnd('/');
+        return $"{baseUrl}/api/sales/{id}/invoice.pdf";
+    }
+
+    private sealed record SaveResponse(
+        int Id, string DocumentNumber, decimal GrandTotal, string? CreditWarning);
+}

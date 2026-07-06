@@ -1,0 +1,94 @@
+@* Reusable CRUD page for simple name-only lookups (legacy single-field setup forms). *@
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@using InventoMIS.Core.Contracts
+
+<MudText Typo="Typo.h4" Class="mb-4">@Title</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 640px;">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudTextField @bind-Value="_newName" Label="@($"New {ItemLabel}")" Immediate="true"
+                      OnKeyDown="@(e => { if (e.Key == "Enter") _ = AddAsync(); })" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync"
+                   StartIcon="@Icons.Material.Filled.Add">Add</MudButton>
+    </MudStack>
+
+    <MudDataGrid T="LookupDto" Items="_items" Dense="true" Hover="true" ReadOnly="false"
+                 EditMode="DataGridEditMode.Cell"
+                 CommittedItemChanges="@(async (LookupDto item) => { await UpdateAsync(item); return DataGridEditFormAction.Close; })">
+        <Columns>
+            <PropertyColumn Property="x => x.Id" Title="Id" Editable="false" />
+            <PropertyColumn Property="x => x.Name" Title="Name" Editable="true" />
+            <TemplateColumn CellClass="d-flex justify-end" Editable="false">
+                <CellTemplate>
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                   OnClick="@(() => DeleteAsync(context.Item))" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public required string Title { get; set; }
+    [Parameter, EditorRequired] public required string Endpoint { get; set; }
+    [Parameter] public string ItemLabel { get; set; } = "entry";
+
+    private List<LookupDto> _items = [];
+    private string _newName = "";
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        _items = await Api.GetListAsync<LookupDto>(Endpoint);
+    }
+
+    private async Task AddAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newName))
+            return;
+        try
+        {
+            await Api.PostAsync(Endpoint, new LookupDto(0, _newName.Trim()));
+            _newName = "";
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task UpdateAsync(LookupDto item)
+    {
+        try
+        {
+            await Api.PutAsync($"{Endpoint}/{item.Id}", item);
+            Snackbar.Add("Saved.", Severity.Success);
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+            await ReloadAsync();
+        }
+    }
+
+    private async Task DeleteAsync(LookupDto item)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Delete", $"Delete '{item.Name}'?", yesText: "Delete", cancelText: "Cancel");
+        if (confirmed != true)
+            return;
+        try
+        {
+            await Api.DeleteAsync($"{Endpoint}/{item.Id}");
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+        }
+    }
+}

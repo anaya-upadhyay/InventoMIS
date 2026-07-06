@@ -1,0 +1,101 @@
+@page "/accounts/ledger"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Ledger — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Account Ledger</MudText>
+
+<MudPaper Class="pa-4">
+    <MudGrid Spacing="2" Class="mb-3">
+        <MudItem xs="12" md="4">
+            <MudAutocomplete T="AccountLookupDto" @bind-Value="_account"
+                             @bind-Value:after="ReloadAsync" Label="Account"
+                             SearchFunc="SearchAccountsAsync"
+                             ToStringFunc="@(a => a is null ? "" : $"{a.Code} — {a.Name}")"
+                             Clearable="true" MinCharacters="0" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudSelect T="int?" @bind-Value="_bookId" Label="Fiscal book"
+                       SelectedValuesChanged="@(_ => ReloadAsync())">
+                @foreach (var b in _books)
+                {
+                    <MudSelectItem T="int?" Value="@b.Id">@b.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudDatePicker @bind-Date="_from" Label="From" Clearable="true" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudDatePicker @bind-Date="_to" Label="To" Clearable="true" />
+        </MudItem>
+        <MudItem xs="6" md="2" Class="d-flex align-center">
+            <MudButton Variant="Variant.Outlined" OnClick="ReloadAsync"
+                       StartIcon="@Icons.Material.Filled.Refresh">View</MudButton>
+        </MudItem>
+    </MudGrid>
+
+    <MudDataGrid T="LedgerRowDto" Items="_rows" Dense="true" Hover="true">
+        <Columns>
+            <PropertyColumn Property="x => x.Date" Title="Date" Format="yyyy-MM-dd" />
+            <PropertyColumn Property="x => x.VoucherNumber" Title="Voucher" />
+            <PropertyColumn Property="x => x.Particulars" Title="Particulars" />
+            <PropertyColumn Property="x => x.Debit" Title="Debit" Format="N2" />
+            <PropertyColumn Property="x => x.Credit" Title="Credit" Format="N2" />
+            <TemplateColumn Title="Balance">
+                <CellTemplate>
+                    @* Legacy display convention: "x Dr" / "x Cr" / "NILL" (§4.13). *@
+                    @(context.Item.RunningBalance switch
+                    {
+                        > 0 => $"{context.Item.RunningBalance:N2} Dr",
+                        < 0 => $"{-context.Item.RunningBalance:N2} Cr",
+                        _ => "NILL",
+                    })
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+@code {
+    private List<AccountLookupDto> _accounts = [];
+    private List<FiscalBookDto> _books = [];
+    private List<LedgerRowDto> _rows = [];
+    private AccountLookupDto? _account;
+    private int? _bookId;
+    private DateTime? _from;
+    private DateTime? _to;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _accounts = await Api.GetListAsync<AccountLookupDto>(
+            "api/accounting/accounts?postableOnly=true");
+        _books = await Api.GetListAsync<FiscalBookDto>("api/accounting/books");
+        _bookId = _books.FirstOrDefault(b => !b.IsClosed)?.Id ?? _books.FirstOrDefault()?.Id;
+    }
+
+    private Task<IEnumerable<AccountLookupDto>> SearchAccountsAsync(string? value, CancellationToken ct)
+    {
+        var result = string.IsNullOrWhiteSpace(value)
+            ? _accounts
+            : _accounts.Where(a =>
+                a.Name.Contains(value, StringComparison.OrdinalIgnoreCase)
+                || a.Code.StartsWith(value, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult(result.AsEnumerable());
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_account is null || _bookId is null)
+            return;
+        var url = $"api/accounting/ledger?accountId={_account.Id}&fiscalBookId={_bookId}";
+        if (_from is not null)
+            url += $"&from={_from:yyyy-MM-dd}";
+        if (_to is not null)
+            url += $"&to={_to:yyyy-MM-dd}";
+        _rows = await Api.GetListAsync<LedgerRowDto>(url);
+        StateHasChanged();
+    }
+}

@@ -1,0 +1,111 @@
+@page "/accounts/balance-sheet"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Balance Sheet — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Balance Sheet</MudText>
+
+<MudPaper Class="pa-4" Style="max-width: 1000px;">
+    <MudGrid Spacing="2" Class="mb-3">
+        <MudItem xs="6" md="3">
+            <MudSelect T="int?" @bind-Value="_bookId" Label="Fiscal book"
+                       SelectedValuesChanged="@(_ => ReloadAsync())">
+                @foreach (var b in _books)
+                {
+                    <MudSelectItem T="int?" Value="@b.Id">@b.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" md="3">
+            <MudDatePicker @bind-Date="_asOf" Label="As of (optional)" Clearable="true" />
+        </MudItem>
+        <MudItem xs="6" md="2" Class="d-flex align-center">
+            <MudButton Variant="Variant.Outlined" OnClick="ReloadAsync"
+                       StartIcon="@Icons.Material.Filled.Refresh">View</MudButton>
+        </MudItem>
+    </MudGrid>
+
+    @if (_data is not null)
+    {
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.h6" Class="mb-2">Assets</MudText>
+                <MudSimpleTable Dense="true" Bordered="true">
+                    <tbody>
+                        @foreach (var line in _data.Assets)
+                        {
+                            <tr><td>@line.Code</td><td>@line.Name</td>
+                                <td style="text-align:right">@Fmt(line.Amount)</td></tr>
+                        }
+                        <tr style="font-weight:bold"><td colspan="2">Total Assets</td>
+                            <td style="text-align:right">@_data.TotalAssets.ToString("N2")</td></tr>
+                    </tbody>
+                </MudSimpleTable>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <MudText Typo="Typo.h6" Class="mb-2">Liabilities &amp; Equity</MudText>
+                <MudSimpleTable Dense="true" Bordered="true">
+                    <tbody>
+                        @foreach (var line in _data.Liabilities)
+                        {
+                            <tr><td>@line.Code</td><td>@line.Name</td>
+                                <td style="text-align:right">@Fmt(line.Amount)</td></tr>
+                        }
+                        @foreach (var line in _data.Equity)
+                        {
+                            <tr><td>@line.Code</td><td>@line.Name</td>
+                                <td style="text-align:right">@Fmt(line.Amount)</td></tr>
+                        }
+                        <tr>
+                            <td colspan="2"><i>Current period result (unclosed)</i></td>
+                            <td style="text-align:right"><i>@Fmt(_data.CurrentPeriodResult)</i></td>
+                        </tr>
+                        <tr style="font-weight:bold">
+                            <td colspan="2">Total Liabilities + Equity</td>
+                            <td style="text-align:right">
+                                @((_data.TotalLiabilities + _data.TotalEquity).ToString("N2"))
+                            </td>
+                        </tr>
+                    </tbody>
+                </MudSimpleTable>
+            </MudItem>
+        </MudGrid>
+        @if (_data.TotalAssets != _data.TotalLiabilities + _data.TotalEquity)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-2">
+                Balance sheet does not balance — data integrity problem.
+            </MudAlert>
+        }
+    }
+</MudPaper>
+
+@code {
+    private List<FiscalBookDto> _books = [];
+    private int? _bookId;
+    private DateTime? _asOf;
+    private BalanceSheetDto? _data;
+
+    // Legacy convention: negatives in parentheses (§4.14).
+    private static string Fmt(decimal value) =>
+        value < 0 ? $"({Math.Abs(value):N2})" : value.ToString("N2");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _books = await Api.GetListAsync<FiscalBookDto>("api/accounting/books");
+        _bookId = _books.FirstOrDefault(b => !b.IsClosed)?.Id ?? _books.FirstOrDefault()?.Id;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_bookId is null)
+            return;
+        var url = $"api/accounting/balance-sheet?fiscalBookId={_bookId}";
+        if (_asOf is not null)
+            url += $"&asOf={_asOf:yyyy-MM-dd}";
+        _data = await Api.GetAsync<BalanceSheetDto>(url);
+        StateHasChanged();
+    }
+}

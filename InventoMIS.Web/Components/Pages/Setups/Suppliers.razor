@@ -1,0 +1,149 @@
+@page "/setups/suppliers"
+@attribute [Authorize]
+@inject InventoApiClient Api
+@inject ISnackbar Snackbar
+@using InventoMIS.Core.Contracts
+
+<PageTitle>Suppliers — InventoMIS</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Suppliers</MudText>
+
+<MudPaper Class="pa-4">
+    <MudStack Row="true" Class="mb-3" AlignItems="AlignItems.Center">
+        <MudTextField @bind-Value="_search" Label="Search" Immediate="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      DebounceInterval="300" OnDebounceIntervalElapsed="ReloadAsync" />
+        <MudSwitch T="bool" @bind-Value="_includeInactive" Label="Show inactive" Color="Color.Primary" />
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => OpenEditor(null))">
+            New Supplier
+        </MudButton>
+    </MudStack>
+
+    <MudDataGrid T="SupplierDto" Items="_suppliers" Dense="true" Hover="true">
+        <Columns>
+            <PropertyColumn Property="x => x.CompanyName" Title="Company" />
+            <PropertyColumn Property="x => x.City" Title="City" />
+            <PropertyColumn Property="x => x.Country" Title="Country" />
+            <PropertyColumn Property="x => x.Mobile" Title="Mobile" />
+            <TemplateColumn Title="Active">
+                <CellTemplate>
+                    <MudChip T="string" Size="Size.Small"
+                             Color="@(context.Item.IsActive ? Color.Success : Color.Default)">
+                        @(context.Item.IsActive ? "Active" : "Inactive")
+                    </MudChip>
+                </CellTemplate>
+            </TemplateColumn>
+            <TemplateColumn CellClass="d-flex justify-end">
+                <CellTemplate>
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                   OnClick="@(() => OpenEditor(context.Item))" />
+                </CellTemplate>
+            </TemplateColumn>
+        </Columns>
+    </MudDataGrid>
+</MudPaper>
+
+<MudDialog @bind-Visible="_editorOpen" Options="new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true }">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_editing.Id == 0 ? "New Supplier" : $"Edit — {_editing.CompanyName}")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_editing.CompanyName" Label="Company" Required="true" />
+            </MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.FirstName" Label="First name" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.LastName" Label="Last name" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.JobTitle" Label="Job title" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.BusinessPhone" Label="Phone" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Mobile" Label="Mobile" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Email" Label="Email" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Street" Label="Street" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.City" Label="City" /></MudItem>
+            <MudItem xs="6" md="3"><MudTextField @bind-Value="_editing.Country" Label="Country" /></MudItem>
+            <MudItem xs="12"><MudTextField @bind-Value="_editing.Notes" Label="Notes" Lines="2" /></MudItem>
+            @if (_editing.Id != 0)
+            {
+                <MudItem xs="6" md="3">
+                    <MudSwitch T="bool" @bind-Value="_editing.IsActive" Label="Active" Color="Color.Primary" />
+                </MudItem>
+            }
+        </MudGrid>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _editorOpen = false)">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private sealed class Editor
+    {
+        public int Id { get; set; }
+        public string CompanyName { get; set; } = "";
+        public string? FirstName { get; set; }
+        public string? LastName { get; set; }
+        public string? JobTitle { get; set; }
+        public string? BusinessPhone { get; set; }
+        public string? Mobile { get; set; }
+        public string? Street { get; set; }
+        public string? City { get; set; }
+        public string? Country { get; set; }
+        public string? Email { get; set; }
+        public string? Notes { get; set; }
+        public bool IsActive { get; set; } = true;
+
+        public SupplierDto ToDto() => new(Id, CompanyName, FirstName, LastName, JobTitle,
+            BusinessPhone, Mobile, Street, City, Country, Email, Notes, IsActive);
+
+        public static Editor From(SupplierDto d) => new()
+        {
+            Id = d.Id, CompanyName = d.CompanyName, FirstName = d.FirstName, LastName = d.LastName,
+            JobTitle = d.JobTitle, BusinessPhone = d.BusinessPhone, Mobile = d.Mobile,
+            Street = d.Street, City = d.City, Country = d.Country, Email = d.Email,
+            Notes = d.Notes, IsActive = d.IsActive,
+        };
+    }
+
+    private List<SupplierDto> _suppliers = [];
+    private string _search = "";
+    private bool _includeInactive;
+    private bool _editorOpen;
+    private Editor _editing = new();
+
+    protected override async Task OnInitializedAsync() => await ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        var url = $"api/setups/suppliers/?includeInactive={_includeInactive}";
+        if (!string.IsNullOrWhiteSpace(_search))
+            url += $"&search={Uri.EscapeDataString(_search)}";
+        _suppliers = await Api.GetListAsync<SupplierDto>(url);
+    }
+
+    private void OpenEditor(SupplierDto? supplier)
+    {
+        _editing = supplier is null ? new Editor() : Editor.From(supplier);
+        _editorOpen = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            if (_editing.Id == 0)
+                await Api.PostAsync("api/setups/suppliers/", _editing.ToDto());
+            else
+                await Api.PutAsync($"api/setups/suppliers/{_editing.Id}", _editing.ToDto());
+            _editorOpen = false;
+            Snackbar.Add("Supplier saved.", Severity.Success);
+            await ReloadAsync();
+        }
+        catch (ApiException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+}
