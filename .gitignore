@@ -364,3 +364,6 @@ FodyWeavers.xsd
 # InventoMIS runtime data (SQLite database, WAL files, Data Protection keys) — never commit
 data/
 migration-report.txt
+
+# Project docs (kept local only)
+docs/
