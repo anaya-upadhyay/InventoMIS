@@ -1,122 +1,132 @@
 # InventoMIS
 
-A modern rewrite of **InventoryMIS**, a legacy .NET Framework 4.0 WinForms inventory and
-accounting system, as a web application on **.NET 10**. This is a rewrite, not a lift-and-shift:
-the legacy app is the source of truth for schema and business rules, not for code style or
-architecture.
+InventoMIS is a rewrite of a legacy .NET Framework 4.0 WinForms inventory and accounting
+system called InventoryMIS, built fresh on .NET 10 as a web application. It is a full
+rewrite, not a lift and shift. The legacy application was used as the source of truth for
+the database schema and business rules, not for code style or architecture.
 
-Full history of decisions, extracted business rules, and known deviations from the legacy app
-lives in [`docs/legacy-analysis.md`](docs/legacy-analysis.md) — read that before touching
-accounting or stock logic.
+## What this app does
 
-## Status
+InventoMIS covers the same ground as the original InventoryMIS: inventory management,
+purchasing, sales and billing, accounting, and reporting for a small or mid sized trading
+business. It also adds things the legacy app never had, including transactional stock
+movements, server side enforcement of debit and credit balance on every accounting voucher,
+role based access control, hashed passwords, audit trails, and reports that export to Excel
+and PDF.
 
-Phases 0–3 of the rewrite are complete and verified: legacy analysis, the full module set
-(Setups, Trading, Accounts, Reports), a migration tool proven against real production data, and
-a self-contained distribution build. See [`docs/progress.md`](docs/progress.md) for the detailed
-log and [`docs/improvements.html`](docs/improvements.html) for an honest postmortem — what broke,
-why, and what I'd build next.
+The project also ships two supporting tools:
 
-64/64 automated tests pass as of the last verified commit.
+- A migration tool that reads an existing legacy MySQL database, or a SQL dump file exported
+  from one, and imports it into InventoMIS. It maps the old schema onto the new one, carries
+  over stock and account balances, and prints a report of anything it could not map cleanly.
+- A self-contained publish profile that packages the whole app, including the .NET runtime,
+  so it can be copied to a machine with nothing installed and run directly.
 
 ## Architecture
 
+The solution is split into six projects:
+
 ```
 InventoMIS.slnx
-├── InventoMIS.Api          ASP.NET Core Web API — all endpoints, auth policies, exporters
-├── InventoMIS.Web          Blazor Web App (Interactive Server) + MudBlazor — the UI
-├── InventoMIS.Core         Domain entities, enums, contracts. No EF, no ASP.NET dependencies.
+├── InventoMIS.Api          ASP.NET Core Web API, all endpoints, auth policies, exporters
+├── InventoMIS.Web          Blazor Web App (Interactive Server) with MudBlazor, the UI
+├── InventoMIS.Core         Domain entities, enums, contracts, no EF or ASP.NET dependencies
 ├── InventoMIS.Data         EF Core DbContext, migrations, domain services, seeding
-├── InventoMIS.Migration    Console tool: legacy MySQL/dump → InventoMIS SQLite
-└── InventoMIS.Tests        xUnit tests over Core + Data (business rules, posting, reports)
+├── InventoMIS.Migration    Console tool that imports the legacy database
+└── InventoMIS.Tests        xUnit tests over Core and Data
 ```
 
-**Stack:** ASP.NET Core Identity (cookie auth, roles), EF Core over SQLite (WAL mode, no
-provider-specific SQL — PostgreSQL is a config change away), MudBlazor, ClosedXML for Excel
-export, QuestPDF for PDF reports and invoices.
+Stack: ASP.NET Core Identity for cookie authentication and roles, EF Core over SQLite in WAL
+mode with no provider-specific SQL (so a later move to PostgreSQL is mostly configuration),
+MudBlazor for the UI, ClosedXML for Excel export, and QuestPDF for PDF reports and invoices.
 
-**Why two hosts.** The Api and Web projects are separate processes that share one SQLite file
-and one ASP.NET Data Protection key ring (so a cookie issued by Web validates on Api). This
-was a project requirement; for a single-shop deployment it's more moving parts than the app
-strictly needs — see the postmortem for the tradeoff.
+The Api and Web projects run as two separate processes that share one SQLite database file
+and one ASP.NET Data Protection key ring, so a login cookie issued by Web also validates on
+Api. That split was a project requirement. For a single shop running on one machine it adds
+more moving parts than the app strictly needs, but it leaves the door open for other clients
+to call the same API later.
 
-### Module map (mirrors the legacy screen inventory)
+### Modules
 
 | Module | Covers |
 |---|---|
-| **Setups** | Items (with color/size variants), categories, units, customers, suppliers, godowns, banks, employees, manufacturers |
-| **Trading** | Purchases, purchase orders, sales/billing, sales returns, payments (with invoice allocation), stock list, godown transfers, issues, opening stock |
-| **Accounts** | Chart of accounts, journal entries, ledger, opening balances, trial balance, P&L, balance sheet, budgets, fiscal book close/carry-forward |
-| **Reports** | Stock, sales, purchases, purchase orders, product-wise sales, aging (receivables/payables), godown transfers, location-wise parties — each exportable to Excel and PDF |
-| **Administration** | Users, roles, company settings |
+| Setups | Items with color and size variants, categories, units, customers, suppliers, godowns, banks, employees, manufacturers |
+| Trading | Purchases, purchase orders, sales and billing, sales returns, payments with invoice allocation, stock list, godown transfers, issues, opening stock |
+| Accounts | Chart of accounts, journal entries, ledger, opening balances, trial balance, profit and loss, balance sheet, budgets, fiscal book close and carry forward |
+| Reports | Stock, sales, purchases, purchase orders, product wise sales, aging for receivables and payables, godown transfers, location wise parties, each exportable to Excel and PDF |
+| Administration | Users, roles, company settings |
 
-Every stock movement and every accounting posting is transactional. Debit/credit balance is
-enforced server-side before a voucher can be saved — the legacy app only checked this
-client-side over floating-point numbers, which is one of several defects documented and
-deliberately not carried forward (see `legacy-analysis.md` §5–7).
+Every stock movement and every accounting posting runs inside a database transaction, and a
+voucher cannot be saved unless its debits equal its credits, checked on the server rather
+than in the browser. That fixes one of the legacy application's more serious flaws: it only
+checked balance on the client side, using floating point numbers, so an unbalanced voucher
+could slip through.
 
 ## Running it locally
 
-Requires the **.NET 10 SDK**.
+You need the .NET 10 SDK.
 
-```bash
-# from the repo root, in two terminals
-dotnet run --project InventoMIS.Api    # http://localhost:5109
-dotnet run --project InventoMIS.Web    # http://localhost:5081
+Start both hosts, each in its own terminal, from the repository root:
+
+```
+dotnet run --project InventoMIS.Api
+dotnet run --project InventoMIS.Web
 ```
 
-Both hosts apply pending EF Core migrations and seed the database (roles, a default admin
-account, system chart-of-accounts, base lookups) automatically on first run. Open
-`http://localhost:5081` and sign in:
+Api listens on http://localhost:5109 and Web on http://localhost:5081. Both apply any pending
+EF Core migrations and seed the database (roles, a default admin account, the system chart of
+accounts, base lookup data) the first time they run, so no separate setup step is needed.
+
+Open http://localhost:5081 and sign in with:
 
 ```
 username: admin
 password: Admin@123
 ```
 
-You'll be forced to change this password on first login — that's intentional, not a bug.
+You will be forced to change this password right after logging in. That is intentional, not
+a bug.
 
-Data lives in `./data/inventomis.db` (plus its `-wal`/`-shm` files) and `./data/keys/` relative
-to wherever you run the hosts from. This directory is git-ignored; back it up, don't commit it.
+The database and its supporting files live under `./data`, relative to wherever you launch
+the hosts from: `inventomis.db`, its `-wal` and `-shm` files, and a `keys` folder holding the
+Data Protection encryption keys. This folder is not committed to the repository. Back it up
+if it holds real data, and never commit it.
 
 ### Running the tests
 
-```bash
+```
 dotnet test
 ```
 
-### Migrating from the legacy InventoryMIS database
+### Migrating data from the legacy InventoryMIS database
 
-```bash
+If you have an existing legacy database, either a live MySQL server or a SQL dump file
+exported from one, run the migration tool once before using InventoMIS for real:
+
+```
 dotnet run --project InventoMIS.Migration -- --dump "path\to\legacy_dump.sql" --data-dir ".\data"
 ```
 
-Also supports `--mysql "<connection string>"` for a live legacy database. Full details,
-including what gets mapped and what warnings to expect, are in
-[`docs/migration.md`](docs/migration.md).
+Use `--mysql "<connection string>"` instead of `--dump` to read from a live legacy database
+rather than a dump file. The tool maps customers, suppliers, items, stock balances, chart of
+accounts, and journal vouchers from the old schema onto the new one, then prints a report of
+anything it could not map cleanly, such as duplicate keys or unbalanced vouchers carried over
+from the old system. Both showed up in testing against real production data, so the tool is
+built to handle them rather than fail on them.
 
-### Building a distributable
+### Building a distributable copy
 
-```powershell
+```
 .\publish.ps1
 ```
 
-Produces a self-contained `publish\` folder (Api, Web, and the migration tool, each with the
-.NET runtime bundled — nothing needs to be installed on the target machine) with launcher
-scripts and a plain-English README. Details in [`docs/deployment.md`](docs/deployment.md).
-
-## Documentation index
-
-| Doc | What's in it |
-|---|---|
-| [`docs/legacy-analysis.md`](docs/legacy-analysis.md) | Extracted legacy schema, business rules, every deliberate deviation from legacy behavior, and why |
-| [`docs/progress.md`](docs/progress.md) | Phase-by-phase build log, what's done, what's open |
-| [`docs/migration.md`](docs/migration.md) | How to run the legacy → InventoMIS data migration |
-| [`docs/deployment.md`](docs/deployment.md) | How to build and ship the self-contained distribution |
-| [`docs/improvements.html`](docs/improvements.html) | Postmortem: defects shipped and why, decisions worth revisiting, prioritized roadmap |
+This produces a self-contained publish folder holding the Api, the Web app, and the migration
+tool, each bundled with its own copy of the .NET runtime. Nothing needs to be installed on
+the machine you copy it to. The folder includes launcher scripts and a short README aimed at
+whoever runs the app day to day, not at a developer.
 
 ## A note on the legacy app
 
-The original InventoryMIS (WinForms, MySQL, Office Interop for Excel) lives in a sibling
-directory and is kept only as a reference for schema and behavior. Nothing in this repository
-depends on it at runtime.
+The original InventoryMIS (WinForms, MySQL, Office Interop for Excel export) lives in a
+sibling directory and is kept only as a reference for schema and behavior. Nothing in this
+repository depends on it at runtime.
